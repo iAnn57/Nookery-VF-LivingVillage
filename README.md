@@ -1,9 +1,11 @@
 # Nookery : version française et Living Village
 
+[English summary](#english)
+
 Deux mods pour [Nookery (ACGC-PC-Port)](https://github.com/flyngmt/ACGC-PC-Port), le port PC d'Animal Crossing (GameCube).
 
 - **Version française** : dialogues, courrier, objets, menus et interface en français, à partir du disque européen.
-- **Living Village** : les habitants discutent librement en français grâce à l'IA Google Gemini. Ils ont une mémoire,
+- **Living Village** : les habitants discutent librement, en français ou en anglais, grâce à l'IA Google Gemini. Ils ont une mémoire,
   des humeurs, des liens entre eux, et envoient des lettres et des cadeaux.
 
 **Aucun fichier du jeu n'est fourni.** Il faut ses propres disques. Projet non officiel, sans lien avec Nintendo ni Google.
@@ -50,6 +52,11 @@ créer cette version ; un autre disque peut donner un résultat incorrect.
 Chaque mod s'active ou se coupe dans le menu du jeu, onglet **Mods**. Le mode d'emploi complet de Living Village est
 dans [living-village/README.md](living-village/README.md).
 
+### Living Village en anglais, sans la version française
+
+L'ISO européenne et l'étape 3 sont inutiles. Dans l'onglet **Mods**, mettre **Langue des habitants** sur `English` et
+désactiver **Version française**, de préférence avant de commencer un village.
+
 ## À savoir
 
 - **Vie privée** : avec Living Village, les messages écrits aux habitants, le nom du joueur et des éléments de la partie
@@ -69,3 +76,21 @@ dans [living-village/README.md](living-village/README.md).
 | `LICENSE-Nookery.txt` | la licence du projet d'origine (MIT, et CC0 pour la décompilation) |
 
 La licence des mods eux-mêmes n'est pas encore choisie.
+
+## English
+
+Two mods for [Nookery (ACGC-PC-Port)](https://github.com/flyngmt/ACGC-PC-Port): an official-text French version, and
+**Living Village**, where villagers chat freely through Google Gemini, with memory, moods, rumors, letters and gifts.
+Living Village works in English or French.
+
+**No game files are included.** To play Living Village in English:
+
+1. You need Windows, Git, Python 3, Visual Studio 2022 (C++), your own USA disc image (GAFE01, revision 0) and your own
+   Gemini key. The European disc is only needed for the French version.
+2. Run the four `git` commands of step 1 above, then build Nookery with `Nookery-src/BUILDING.md`.
+3. Copy the `living-village` folder next to `Nookery.exe` and write your key in `living-village\cle-gemini.txt`.
+4. In the game menu, **Mods** tab, set **Villagers' language** to `English` and turn **French version** off, preferably
+   before starting a town.
+
+Messages you write, your player name and parts of your game state are sent to Google Gemini. Never share your key.
+The code comments, the settings file and the full manual are in French.

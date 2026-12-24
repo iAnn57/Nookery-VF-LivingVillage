@@ -30,10 +30,10 @@ index 20c0953015ce1092c4f7d2c8074549e1c16d88a5..4c14d9c5b20e67a1dfa28f6f37241cb4
      ${PC_ROOT}/src/pc_save_bswap.c
 diff --git a/pc/include/acgc/living.hpp b/pc/include/acgc/living.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..bfcebf6df8fab26a29438e49464adb45115f46e2
+index 0000000000000000000000000000000000000000..f4a76c8d822cadb182990ef98ad74dd7f63afcab
 --- /dev/null
 +++ b/pc/include/acgc/living.hpp
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,67 @@
 +#pragma once
 +
 +// Mod Living Village : vue lisible des habitants et de leurs liens (page Relations, contexte IA).
@@ -81,6 +81,13 @@ index 0000000000000000000000000000000000000000..bfcebf6df8fab26a29438e49464adb45
 +         : r < 70 ? "s'apprécient" : "très proches";
 +}
 +
++// Langue des habitants IA et de leurs menus (menu Mods). Tout ce qui s'echange avec le cerveau
++// (contexte.txt, livre.json : caracteres, humeurs, paliers...) reste en francais : on ne traduit
++// qu'a l'affichage. L : phrase ecrite dans le code ; show : mot venu du cerveau ou des libelles.
++bool english();
++inline const char* L(const char* fr, const char* en) { return english() ? en : fr; }
++std::string show(const std::string& french);
++
 +// Habitants du village de la partie chargee (vide sur l'ecran titre).
 +std::vector<VillagerView> villagers();
 +// Meme liste, avec les liens vus par un autre habitant (nom dans le jeu de caracteres du jeu).
@@ -95,13 +102,28 @@ index 0000000000000000000000000000000000000000..bfcebf6df8fab26a29438e49464adb45
 +
 +} // namespace acgc::living
 diff --git a/pc/include/acgc/settings.hpp b/pc/include/acgc/settings.hpp
-index 299309e3b81776de587cb531ce08994e723ed140..3d7f57569358ad5add7ffd4326d93d2c3e565807 100644
+index 299309e3b81776de587cb531ce08994e723ed140..18590843b751649f5e9a713dcaa6c7ecc2e89d91 100644
 --- a/pc/include/acgc/settings.hpp
 +++ b/pc/include/acgc/settings.hpp
-@@ -62,6 +62,25 @@ constexpr auto config_enum_values(InterfaceTheme)
+@@ -62,6 +62,40 @@ constexpr auto config_enum_values(InterfaceTheme)
      });
  }
  
++/* Mod Living Village : langue des habitants IA, du Livre et de la fenetre de discussion. */
++enum class VillagerLanguage : std::uint8_t {
++    French = 0,
++    English,
++};
++
++constexpr auto config_enum_values(VillagerLanguage)
++{
++    using enum VillagerLanguage;
++    return borealis::config::enum_table<VillagerLanguage>({
++        { French, "fr" },
++        { English, "en" },
++    });
++}
++
 +/* Mod Living Village : par qui le personnage du joueur est attire (option Amour). */
 +enum class LoveAttraction : std::uint8_t {
 +    Girls = 0,
@@ -124,7 +146,7 @@ index 299309e3b81776de587cb531ce08994e723ed140..3d7f57569358ad5add7ffd4326d93d2c
  constexpr auto config_enum_values(TravelMoveOutChance)
  {
      using enum TravelMoveOutChance;
-@@ -130,6 +149,20 @@ struct UserSettings {
+@@ -130,6 +164,21 @@ struct UserSettings {
          explicit Input(borealis::config::Registry& registry);
      } input;
  
@@ -138,6 +160,7 @@ index 299309e3b81776de587cb531ce08994e723ed140..3d7f57569358ad5add7ffd4326d93d2c
 +        borealis::config::Var<bool> livingLove;     /* amour discret (beguin) */
 +        borealis::config::Var<bool> livingLoveDeep; /* amour pousse (declaration, couple, jalousie) */
 +        borealis::config::Var<LoveAttraction> livingAttraction; /* orientation du personnage du joueur */
++        borealis::config::Var<VillagerLanguage> livingLanguage; /* langue des habitants IA (francais par defaut) */
 +
 +        explicit Mods(borealis::config::Registry& registry);
 +    } mods;
@@ -186,10 +209,10 @@ index 6db5db8430f4e1eaafab0d88d1fcfa4e50bd2588..f27540d7e2c9c5c9e624a6c51d0b84e4
  struct PrelaunchState {
 diff --git a/pc/include/pc_living.h b/pc/include/pc_living.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a04dbde86bb4d21ed177811fedd7e9a8fb5e5cbf
+index 0000000000000000000000000000000000000000..4f010f46a2a400d6dad3eb56282272c40b0456e4
 --- /dev/null
 +++ b/pc/include/pc_living.h
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,186 @@
 +#ifndef PC_LIVING_H
 +#define PC_LIVING_H
 +
@@ -312,6 +335,9 @@ index 0000000000000000000000000000000000000000..a04dbde86bb4d21ed177811fedd7e9a8
 +/* Conversation libre : 1 (une seule fois) quand l'interface doit ouvrir la case de saisie. */
 +int pc_living_take_typing_request(void);
 +const char* pc_living_take_prefill(void);
++
++/* 1 si les habitants IA parlent anglais (menu Mods), 0 en francais. */
++int pc_living_english(void);
 +
 +/* Texte tape par le joueur (UTF-8), envoye au cerveau ; texte vide = au revoir. */
 +void pc_living_chat_submit(const char* utf8);
@@ -484,10 +510,10 @@ index 0000000000000000000000000000000000000000..4ec55f500cbb4575c29cad72b02f587f
 +
 +#endif
 diff --git a/pc/res/lang/en.json b/pc/res/lang/en.json
-index 3e5ccee85eb03eb8e39bd3c652666f6b374125af..e272f682cb2d368c575526d7aaf92258455f075c 100644
+index 3e5ccee85eb03eb8e39bd3c652666f6b374125af..4531b7a235e8994df8d7edd6a305547b52e39402 100644
 --- a/pc/res/lang/en.json
 +++ b/pc/res/lang/en.json
-@@ -116,6 +116,47 @@
+@@ -116,6 +116,49 @@
    "controller.trigger.right_threshold": "R Threshold",
  
    "menu.controls": "Controls",
@@ -502,6 +528,8 @@ index 3e5ccee85eb03eb8e39bd3c652666f6b374125af..e272f682cb2d368c575526d7aaf92258
 +  "mods.living_target": "Villager: {}",
 +  "mods.living_config": "Settings (villager, line): living-village/config.txt, next to the game.",
 +  "mods.living_missing": "living-village folder not found: the mod is not installed.",
++  "mods.living_language": "Villagers' language",
++  "mods.living_language_help": "Language of the lines, letters, Book and chat window. With English, also turn off the French version of the game. Choose it before starting a village: memories already written stay in their language.",
 +  "mods.living_rumors": "Rumors between villagers",
 +  "mods.living_rumors_help": "Villagers gossip when they meet, and rumors change a little each time. Shown in the Book.",
 +  "mods.living_mood": "Mood of the day",
@@ -535,7 +563,7 @@ index 3e5ccee85eb03eb8e39bd3c652666f6b374125af..e272f682cb2d368c575526d7aaf92258
    "menu.quit.title": "Quit Animal Crossing",
    "menu.quit.warning": "You may lose unsaved progress.",
  
-@@ -133,10 +174,6 @@
+@@ -133,10 +176,6 @@
    "prelaunch.status.ready": "Disc ready",
    "prelaunch.status.select_disc": "Select an Animal Crossing disc image",
    "prelaunch.status.verifying": "Verifying disc image...",
@@ -546,7 +574,7 @@ index 3e5ccee85eb03eb8e39bd3c652666f6b374125af..e272f682cb2d368c575526d7aaf92258
    "prelaunch.verification.cancelling": "Cancelling...",
    "prelaunch.verification.continue": "Continue anyway",
    "prelaunch.verification.continue_risk": "You may continue at your own risk.",
-@@ -200,8 +237,6 @@
+@@ -200,8 +239,6 @@
    "settings.open_url.body": "This will open the following page in your web browser:",
    "settings.open_url.open": "Open",
    "settings.open_url.title": "Open Web Page?",
@@ -557,10 +585,10 @@ index 3e5ccee85eb03eb8e39bd3c652666f6b374125af..e272f682cb2d368c575526d7aaf92258
    "settings.startup.skip_prelaunch_help": "Start the game with the last verified disc automatically.",
 diff --git a/pc/res/lang/fr.json b/pc/res/lang/fr.json
 new file mode 100644
-index 0000000000000000000000000000000000000000..924eeb0abbb12baa09735fa6b324fb7686f28d0e
+index 0000000000000000000000000000000000000000..c6aeccc6f921bc49c273de8fba6a746ca4306245
 --- /dev/null
 +++ b/pc/res/lang/fr.json
-@@ -0,0 +1,288 @@
+@@ -0,0 +1,290 @@
 +{
 +  "common.apply": "Appliquer",
 +  "common.cancel": "Annuler",
@@ -690,6 +718,8 @@ index 0000000000000000000000000000000000000000..924eeb0abbb12baa09735fa6b324fb76
 +  "mods.living_target": "Habitant : {}",
 +  "mods.living_config": "Réglages (habitant, réplique) : living-village/config.txt, à côté du jeu.",
 +  "mods.living_missing": "Dossier living-village introuvable : le mod n'est pas installé.",
++  "mods.living_language": "Langue des habitants",
++  "mods.living_language_help": "Langue des répliques, des lettres, du Livre et de la fenêtre de discussion. Avec « English », désactive aussi la version française du jeu. Choisis la langue avant de commencer un village : les souvenirs déjà écrits restent dans leur langue.",
 +  "mods.living_rumors": "Rumeurs entre habitants",
 +  "mods.living_rumors_help": "Les habitants se racontent des ragots en se croisant (ce que tu fais, ce que tu leur confies…), et la rumeur se déforme un peu à chaque fois. Ils t'en parlent en discutant. Page « Rumeurs » dans le Livre.",
 +  "mods.living_mood": "Humeur du jour",
@@ -851,10 +881,10 @@ index 0000000000000000000000000000000000000000..924eeb0abbb12baa09735fa6b324fb76
 +}
 diff --git a/pc/src/acgc_living.cpp b/pc/src/acgc_living.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe165cf8ac0
+index 0000000000000000000000000000000000000000..91605e4c22c3fec4396365e666d99eced8eca9e8
 --- /dev/null
 +++ b/pc/src/acgc_living.cpp
-@@ -0,0 +1,1780 @@
+@@ -0,0 +1,1844 @@
 +// Mod "Living Village" : habitants pilotes par IA (voir pc_living.h).
 +// V0.1 : repliques preparees par le cerveau IA (cerveau.py) dans living-village/replique.txt,
 +// repli sur la replique fixe de config.txt.
@@ -963,6 +993,7 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +    std::string target_slug;
 +    std::string text_utf8;                    // replique fixe (etape 1)
 +    std::string bye_utf8;                     // quand le joueur termine la conversation
++    std::string text_en, bye_en;               // les memes en anglais (langue = English)
 +    int armed_msg = -1;
 +
 +    // Conversation libre (etape 3) : le message de la conversation est recharge en boucle
@@ -993,7 +1024,7 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +enum class Ending { Last, Chat, Poll };
 +
 +// Echec de l'IA : replique a garder, puis la question est renvoyee seule.
-+constexpr const char* kMoonLine = "Hein ? Pardon, j'étais dans la lune, {tic}.";
++const char* moon_line() { return acgc::living::L("Hein ? Pardon, j'étais dans la lune, {tic}.", "Huh? Sorry, I was daydreaming, {tic}."); }
 +constexpr int kAutoRetries = 2;
 +
 +std::filesystem::path find_dir()
@@ -1376,6 +1407,9 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +                                          : "Coucou, {joueur} ! C'est moi, " + st.target_utf8 +
 +                                                ", en version IA, {tic} !";
 +        st.bye_utf8 = cfg.count("au_revoir") ? cfg["au_revoir"] : "A plus tard, {joueur} !";
++        st.text_en = cfg.count("texte_en") ? cfg["texte_en"]
++                                           : "Oh, {joueur}! My mind is elsewhere today, {tic}... | We'll chat another time!";
++        st.bye_en = cfg.count("au_revoir_en") ? cfg["au_revoir_en"] : "See you later, {joueur}!";
 +        if (cfg.count("cerveau_auto")) {
 +            st.brain_auto = std::atoi(cfg["cerveau_auto"].c_str()) != 0;
 +        }
@@ -1503,6 +1537,61 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +} // namespace
 +
 +namespace acgc::living {
++
++bool english()
++{
++    return settings().mods.livingLanguage.get() == VillagerLanguage::English;
++}
++
++std::string show(const std::string& french)
++{
++    static const std::map<std::string, std::string> kEnglish = {
++        // Caracteres
++        {"normale", "normal"}, {"chipie", "peppy"}, {"paresseux", "lazy"}, {"sportif", "jock"},
++        {"grincheux", "cranky"}, {"snob", "snooty"}, {"IA", "AI"},
++        // Amitie et liens
++        {"ne te connaît pas encore", "doesn't know you yet"}, {"fâché contre toi", "angry with you"},
++        {"fâché", "angry"}, {"connaissance", "acquaintance"}, {"amis", "friends"},
++        {"meilleurs amis", "best friends"}, {"sentiment", "deep feelings"},
++        {"ne s'entendent pas", "don't get along"}, {"un peu froids", "a bit cold"}, {"neutre", "neutral"},
++        {"s'apprécient", "like each other"}, {"très proches", "very close"}, {"nouveau", "new"},
++        // Humeurs
++        {"ravi", "delighted"}, {"joyeux", "cheerful"}, {"content", "happy"}, {"pensif", "thoughtful"},
++        {"fatigué", "tired"}, {"triste", "sad"}, {"agacé", "annoyed"}, {"vexé", "hurt"}, {"en colère", "angry"},
++        // Amour
++        {"béguin", "crush"}, {"déclaré", "confessed"}, {"en couple", "couple"},
++        {"demande en mariage", "proposal"}, {"marié", "married"}, {"séparés", "separated"}, {"amour", "love"},
++        {"a le béguin pour toi", "has a crush on you"},
++        {"s'est déclaré, attend ta réponse", "confessed, awaiting your answer"},
++        {"en couple avec toi", "in love with you"}, {"t'a demandé en mariage", "proposed to you"},
++        {"marié avec toi", "married to you"}, {"un peu gêné depuis ton refus", "a bit awkward since you said no"},
++        {"ton ex", "your ex"},
++        // Rumeurs
++        {"vu de ses yeux", "seen firsthand"}, {"confiée par toi", "told by you"},
++        {"née d'une rencontre", "born from a meeting"}, {"on-dit", "hearsay"}, {"y croit", "believes it"},
++        {"n'y croit pas", "doesn't believe it"},
++        // Guide
++        {"Envoyer", "Send"}, {"Effacer", "Delete"}, {"Curseur", "Cursor"}, {"Clavier", "Keyboard"},
++        {"Raccourcis", "Shortcuts"}, {"Au revoir", "Goodbye"}, {"saison", "season"}, {"fêtes", "events"},
++        {"leur anniversaire", "their birthday"}, {"ton anniversaire", "your birthday"}, {"Donner", "Give"},
++        {"merci", "thanks"}, {"2 jours", "2 days"}, {"excuses", "apology"}, {"service", "favor"},
++        {"pardon", "forgiveness"}, {"initiative", "initiative"}, {"cadeau", "gift"}, {"lettre", "letter"},
++        {"mémoire", "memory"}, {"sauvegarde", "saving"},
++        // Petites quetes
++        {"une pomme", "an apple"}, {"des cerises", "some cherries"}, {"une poire", "a pear"},
++        {"une pêche", "a peach"}, {"une orange", "an orange"}, {"un champignon", "a mushroom"},
++        {"un poisson", "a fish"}, {"un insecte", "a bug"}, {"un coquillage", "a shell"},
++        // Mois
++        {"janvier", "January"}, {"février", "February"}, {"mars", "March"}, {"avril", "April"}, {"mai", "May"},
++        {"juin", "June"}, {"juillet", "July"}, {"août", "August"}, {"septembre", "September"},
++        {"octobre", "October"}, {"novembre", "November"}, {"décembre", "December"},
++    };
++    if (!english()) {
++        return french;
++    }
++    const auto it = kEnglish.find(french);
++    return it == kEnglish.end() ? french : it->second;
++}
 +
 +std::string book_json()
 +{
@@ -1799,7 +1888,7 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +    // Options du menu Mods transmises au cerveau (rumeurs, humeur du jour, memoire des actions).
 +    {
 +        const auto& m = acgc::settings().mods;
-+        std::string opts = std::string("rumeurs = ") + (m.livingRumors.get() ? "1" : "0") + "\n" +
++        std::string opts = std::string("langue = ") + (acgc::living::english() ? "en" : "fr") + "\nrumeurs = " + (m.livingRumors.get() ? "1" : "0") + "\n" +
 +                           "humeur = " + (m.livingMood.get() ? "1" : "0") + "\n" +
 +                           "actions = " + (m.livingActions.get() ? "1" : "0") + "\n" +
 +                           "amour = " + (m.livingLove.get() ? "1" : "0") + "\n" +
@@ -2262,7 +2351,7 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +        }
 +        s.phase = State::Phase::Idle;
 +        s.conv_msg = -1;
-+        return copy_message(build_message(s.bye_utf8), buf, cap);
++        return copy_message(build_message(acgc::living::english() ? s.bye_en : s.bye_utf8), buf, cap);
 +    }
 +    std::string answer;
 +    const auto ready = speaker_file(s, "reponse");
@@ -2276,7 +2365,7 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +            Log.warn("Le cerveau n'a pas pu repondre a {}, question renvoyee ({}/{})", s.target_utf8,
 +                     s.auto_retries, kAutoRetries);
 +            send_question(s, s.last_question);
-+            return copy_message(build_message(kMoonLine, Ending::Chat, s.conv_msg), buf, cap);
++            return copy_message(build_message(moon_line(), Ending::Chat, s.conv_msg), buf, cap);
 +        }
 +        if (answer.find("{echec}") != std::string::npos) {
 +            // Toujours rien apres les renvois : on redemande au joueur, question deja remplie.
@@ -2284,7 +2373,7 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +            s.phase = State::Phase::Ask;
 +            s.question_sent = false;
 +            s.prefill = s.last_question;
-+            return copy_message(build_message("Pardon, {joueur}, je n'ai pas bien entendu... | Tu peux répéter ?",
++            return copy_message(build_message(acgc::living::L("Pardon, {joueur}, je n'ai pas bien entendu... | Tu peux répéter ?", "Sorry, {joueur}, I didn't quite hear you... | Can you say that again?"),
 +                                              Ending::Chat, s.conv_msg),
 +                                buf, cap);
 +        }
@@ -2309,14 +2398,14 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +            ++s.auto_retries;
 +            s.sent_at = std::chrono::steady_clock::now();
 +            Log.warn("Reponse de {} toujours en cours apres 30 s, on patiente", s.target_utf8);
-+            return copy_message(build_message(kMoonLine, Ending::Chat, s.conv_msg), buf, cap);
++            return copy_message(build_message(moon_line(), Ending::Chat, s.conv_msg), buf, cap);
 +        }
 +        Log.warn("Pas de reponse du cerveau apres 30 s, question re-proposee");
 +        std::filesystem::remove(speaker_file(s, "question"), ec); // pas encore prise : on l'annule
 +        s.phase = State::Phase::Ask;
 +        s.question_sent = false;
 +        s.prefill = s.last_question;
-+        return copy_message(build_message("Pardon, {joueur}, j'avais la tête ailleurs... | Tu peux répéter ?",
++        return copy_message(build_message(acgc::living::L("Pardon, {joueur}, j'avais la tête ailleurs... | Tu peux répéter ?", "Sorry, {joueur}, my mind was elsewhere... | Can you say that again?"),
 +                                          Ending::Chat, s.conv_msg),
 +                            buf, cap);
 +    }
@@ -2341,7 +2430,7 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +    s.armed_msg = -1;
 +    // Replique preparee par le cerveau IA ? On la prend et on la marque comme lue (le cerveau
 +    // l'ajoute a la memoire et en prepare une nouvelle). Sinon, replique fixe de config.txt.
-+    std::string text = s.text_utf8;
++    std::string text = acgc::living::english() ? s.text_en : s.text_utf8;
 +    std::string ai_text;
 +    const auto ready = speaker_file(s, "replique");
 +    if (read_text_file(ready, ai_text)) {
@@ -2635,8 +2724,13 @@ index 0000000000000000000000000000000000000000..fa753db27175a21b0e348edebb35bbe1
 +#else
 +static void start_brain_once(const std::filesystem::path&) {}
 +#endif
++
++extern "C" int pc_living_english(void)
++{
++    return acgc::living::english() ? 1 : 0;
++}
 diff --git a/pc/src/acgc_settings.cpp b/pc/src/acgc_settings.cpp
-index c9bfd8023359b45bd5c3dacc00e427400f945720..ac0c6e65dfeddb480239d21b54d9bb098c20e900 100644
+index c9bfd8023359b45bd5c3dacc00e427400f945720..be0cbac506ae6e88a15dbb0cb4c264cd0d2eeb50 100644
 --- a/pc/src/acgc_settings.cpp
 +++ b/pc/src/acgc_settings.cpp
 @@ -218,7 +218,8 @@ UserSettings::Backend::Backend(borealis::config::Registry& registry)
@@ -2649,7 +2743,7 @@ index c9bfd8023359b45bd5c3dacc00e427400f945720..ac0c6e65dfeddb480239d21b54d9bb09
  {
  }
  
-@@ -262,8 +263,17 @@ UserSettings::Input::Input(borealis::config::Registry& registry)
+@@ -262,8 +263,18 @@ UserSettings::Input::Input(borealis::config::Registry& registry)
  {
  }
  
@@ -2658,7 +2752,8 @@ index c9bfd8023359b45bd5c3dacc00e427400f945720..ac0c6e65dfeddb480239d21b54d9bb09
 +      livingRumors(registry, "mods.livingRumors", true), livingMood(registry, "mods.livingMood", true),
 +      livingActions(registry, "mods.livingActions", true), livingLove(registry, "mods.livingLove", true),
 +      livingLoveDeep(registry, "mods.livingLoveDeep", false),
-+      livingAttraction(registry, "mods.livingAttraction", LoveAttraction::Opposite)
++      livingAttraction(registry, "mods.livingAttraction", LoveAttraction::Opposite),
++      livingLanguage(registry, "mods.livingLanguage", VillagerLanguage::French)
 +{
 +}
 +
@@ -3117,10 +3212,10 @@ index e36eb739451b1b3a78da73b87a69979209e4e6c5..f92705212ce061d5c7d02bc9a2635e2a
 +}
 diff --git a/pc/src/pc_living_rel.c b/pc/src/pc_living_rel.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..4660cff92685035fbf71b818be8df4ef61666100
+index 0000000000000000000000000000000000000000..4f91be68cfa06154bc4b0a8f011880f80e7cfe1a
 --- /dev/null
 +++ b/pc/src/pc_living_rel.c
-@@ -0,0 +1,916 @@
+@@ -0,0 +1,920 @@
 +/* Mod Living Village : lecture des liens entre le joueur et les habitants, et entre habitants,
 + * depuis la sauvegarde chargee (page "Relations" du menu Mods et contexte du cerveau IA). */
 +#include "pc_living.h"
@@ -3692,7 +3787,11 @@ index 0000000000000000000000000000000000000000..4660cff92685035fbf71b818be8df4ef
 +int pc_living_send_gift(const unsigned char* name, int name_len, int kind, const unsigned char* body, int body_len,
 +                        const unsigned char* player, int player_len) {
 +    static Mail_c mail;
-+    static const u8 kHeader[] = { 'C', 'o', 'u', 'c', 'o', 'u', ' ' };
++    static const u8 kHeaderFr[] = { 'C', 'o', 'u', 'c', 'o', 'u', ' ' };
++    static const u8 kHeaderEn[] = { 'D', 'e', 'a', 'r', ' ' };
++    const int english = pc_living_english();
++    const u8* kHeader = english ? kHeaderEn : kHeaderFr;
++    const int header_len = english ? (int)sizeof(kHeaderEn) : (int)sizeof(kHeaderFr);
 +    Animal_c* animals;
 +    mHm_hs_c* house;
 +    mActor_name_t present = EMPTY_NO;
@@ -3738,12 +3837,12 @@ index 0000000000000000000000000000000000000000..4660cff92685035fbf71b818be8df4ef
 +    mPr_CopyPersonalID(&mail.header.recipient.personalID, &Now_Private->player_ID);
 +    mail.header.recipient.type = mMl_NAME_TYPE_PLAYER;
 +    mMl_set_mail_name_npcinfo(&mail.header.sender, &animals[slot].id);
-+    /* "Coucou <nom du joueur>," : le jeu insere le nom du destinataire a header_back_start. */
-+    for (i = 0; i < (int)sizeof(kHeader); i++) {
++    /* "Coucou <nom du joueur>," ("Dear <nom>," en anglais) : le jeu insere le nom du destinataire a header_back_start. */
++    for (i = 0; i < header_len; i++) {
 +        mail.content.header[i] = kHeader[i];
 +    }
-+    mail.content.header_back_start = sizeof(kHeader);
-+    mail.content.header[sizeof(kHeader)] = ',';
++    mail.content.header_back_start = header_len;
++    mail.content.header[header_len] = ',';
 +    for (i = 0; body != NULL && i < body_len && i < MAIL_BODY_LEN; i++) {
 +        mail.content.body[i] = body[i];
 +    }
@@ -4039,10 +4138,10 @@ index 0000000000000000000000000000000000000000..4660cff92685035fbf71b818be8df4ef
 +}
 diff --git a/pc/src/ui/living_chat.cpp b/pc/src/ui/living_chat.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b83f377b6
+index 0000000000000000000000000000000000000000..03f7c11b65bd589ec08897d8f015f70db089026b
 --- /dev/null
 +++ b/pc/src/ui/living_chat.cpp
-@@ -0,0 +1,1045 @@
+@@ -0,0 +1,1135 @@
 +// Mod Living Village : case de saisie pour repondre a l'habitant pendant la conversation.
 +// Le jeu (acgc_living.cpp) demande l'ouverture ; on affiche une petite fenetre de l'interface du
 +// port (le jeu est en pause pendant la saisie), puis on envoie le texte au cerveau IA.
@@ -4229,7 +4328,14 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +            {",", ".", "'", "?", "!", "-", "\xC3\xAA", "\xC3\xB9", ":", ";"},
 +            {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
 +        }};
-+        for (const auto& row : kRows) {
++        static const std::array<std::array<const char*, 10>, 5> kRowsEn{{
++            {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
++            {"a", "s", "d", "f", "g", "h", "j", "k", "l", "'"},
++            {"z", "x", "c", "v", "b", "n", "m", ",", ".", "?"},
++            {"!", "-", ":", ";", "(", ")", "/", "+", "=", "*"},
++            {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
++        }};
++        for (const auto& row : living::english() ? kRowsEn : kRows) {
 +            Rml::Element* line = new_row();
 +            for (const char* key : row) {
 +                add_key(line, key, [this, key] { type(key); });
@@ -4239,16 +4345,16 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +        // Derniere ligne : meme largeur totale que les lignes de 10 touches (sinon "Maj" etait ecrase).
 +        // En descendant : 1-2 -> Maj, 3-7 -> Espace, 8-0 -> Effacer (cases invisibles de renvoi).
 +        // Espace est place en 5e colonne de la grille : en montant, il va sur la touche 5.
-+        mShift = &add_key(line, "Maj", [this] { toggle_shift(); }, "5.2em");
++        mShift = &add_key(line, living::L("Maj", "Shift"), [this] { toggle_shift(); }, "5.2em");
 +        mNav->add_existing_item<NavProxy>(line, mShift);
 +        Rml::Element* hidden = new_row(); // cases de renvoi placees avant Espace (invisibles)
 +        hidden->SetProperty("display", "none");
 +        std::vector<NavProxy*> before;
 +        for (int i = 0; i < 2; ++i) before.push_back(&mNav->add_existing_item<NavProxy>(hidden, nullptr));
-+        auto& space = add_key(line, "Espace", [this] { type(" "); }, "14.6em");
++        auto& space = add_key(line, living::L("Espace", "Space"), [this] { type(" "); }, "14.6em");
 +        for (NavProxy* p : before) p->set_target(&space);
 +        for (int i = 0; i < 2; ++i) mNav->add_existing_item<NavProxy>(line, &space);
-+        auto& del = add_key(line, "Effacer", [this] { erase(); }, "7.4em");
++        auto& del = add_key(line, living::L("Effacer", "Delete"), [this] { erase(); }, "7.4em");
 +        for (int i = 0; i < 2; ++i) mNav->add_existing_item<NavProxy>(line, &del);
 +        // Raccourcis selon les options actives (rumeurs, humeur, amour...) : derniere ligne de la grille.
 +        if (!shortcuts.empty()) {
@@ -4257,7 +4363,7 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +            quick->SetProperty("align-items", "center");
 +            quick->SetProperty("margin-top", "0.35em");
 +            auto* label = quick->AppendChild(quick->GetOwnerDocument()->CreateElement("span"));
-+            label->SetInnerRML("Raccourcis :");
++            label->SetInnerRML(living::L("Raccourcis :", "Shortcuts:"));
 +            label->SetProperty("font-size", "0.8em");
 +            label->SetProperty("opacity", "0.75");
 +            label->SetProperty("margin-right", "0.3em");
@@ -4269,10 +4375,10 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +                        // Petite quete : "\x01<code>|<objet>" -> on donne l'objet s'il est dans les poches.
 +                        const auto bar = text.find('|');
 +                        const int code = std::atoi(text.substr(1, bar - 1).c_str());
-+                        const std::string objet = bar == std::string::npos ? std::string() : text.substr(bar + 1);
++                        const std::string objet = living::show(bar == std::string::npos ? std::string() : text.substr(bar + 1));
 +                        text = living::give_quest_item(code)
-+                                   ? "Tiens, voilà ce que tu m'avais demandé : " + objet + " !"
-+                                   : "Je n'ai pas encore ce que tu m'as demandé (" + objet + "), mais je te l'apporte bientôt, promis !";
++                                   ? living::L("Tiens, voilà ce que tu m'avais demandé : ", "Here, this is what you asked me for: ") + objet + " !"
++                                   : living::L("Je n'ai pas encore ce que tu m'as demandé (", "I don't have what you asked for yet (") + objet + living::L("), mais je te l'apporte bientôt, promis !", "), but I'll bring it to you soon, promise!");
 +                    }
 +                    *mText = text;
 +                    gCursor = text.size();
@@ -4550,7 +4656,7 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +    };
 +    const auto chip = [](const std::string& text, const std::string& color) {
 +        return "<span style=\"background-color: " + color + "; color: #ffffff; border-radius: 8dp; padding: 1dp 8dp; "
-+               "font-weight: bold; margin-right: 6dp; white-space: nowrap;\">" + escape(text) + "</span>";
++               "font-weight: bold; margin-right: 6dp; white-space: nowrap;\">" + escape(living::show(text)) + "</span>";
 +    };
 +    for (const auto& v : living::villagers()) {
 +        if (!v.isTarget) {
@@ -4563,9 +4669,9 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +            "padding: 8dp 12dp; margin-bottom: 8dp;\">"
 +            "<div style=\"display: block; font-size: 0.95em;\">"
 +            "<span style=\"font-weight: bold; color: #7a4e1d; margin-right: 8dp;\">" +
-+            escape(v.name) + " et toi</span>" + chip(v.friendship, color);
++            escape(v.name) + living::L(" et toi</span>", " and you</span>") + chip(v.friendship, color);
 +        if (v.knowsPlayer) {
-+            rml += "<span style=\"color: #6b5236; font-size: 0.85em;\">amitié " + std::to_string(living::friendship_display(v.friendshipValue)) +
++            rml += living::L("<span style=\"color: #6b5236; font-size: 0.85em;\">amitié ", "<span style=\"color: #6b5236; font-size: 0.85em;\">friendship ") + std::to_string(living::friendship_display(v.friendshipValue)) +
 +                   " / 100</span>";
 +        }
 +        // 2e ligne : humeur du moment et effet du dernier message (une seule ligne debordait).
@@ -4584,7 +4690,7 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +                else if (mood == "agacé") mcolor = "#e08a2e";
 +                else if (mood == "vexé" || mood == "en colère") mcolor = "#c0392b";
 +                if (!mood.empty()) {
-+                    rml += "<span style=\"color: #6b5236; font-size: 0.85em; margin-right: 6dp;\">Humeur</span>" +
++                    rml += living::L("<span style=\"color: #6b5236; font-size: 0.85em; margin-right: 6dp;\">Humeur</span>", "<span style=\"color: #6b5236; font-size: 0.85em; margin-right: 6dp;\">Mood</span>") +
 +                           chip(mood, mcolor);
 +                }
 +            }
@@ -4607,8 +4713,8 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +        }
 +        if (const int change = pc_living_last_friendship_change(); change != 0) {
 +            // Effet de ton dernier message sur son amitie.
-+            rml += "<span style=\"color: #6b5236; font-size: 0.85em; margin: 0 6dp 0 10dp;\">Ton dernier message</span>" +
-+                   chip((change > 0 ? "+" : "") + std::to_string(change) + " amitié", change > 0 ? "#2e9d57" : "#c0392b");
++            rml += living::L("<span style=\"color: #6b5236; font-size: 0.85em; margin: 0 6dp 0 10dp;\">Ton dernier message</span>", "<span style=\"color: #6b5236; font-size: 0.85em; margin: 0 6dp 0 10dp;\">Your last message</span>") +
++                   chip((change > 0 ? "+" : "") + std::to_string(change) + living::L(" amitié", " friendship"), change > 0 ? "#2e9d57" : "#c0392b");
 +        }
 +        rml += "</div>"
 +               "<div style=\"display: block; height: 8dp; background-color: #00000022; border-radius: 4dp; "
@@ -4747,6 +4853,82 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +
 +} // namespace
 +
++// Raccourcis en anglais (langue des habitants = English) : memes paliers et memes options que la
++// version francaise de chat_shortcuts(), sans les accords.
++static void english_shortcuts(std::vector<PadKeyboard::Shortcut>& out, const std::string& state, bool knows,
++                              int friendship, bool girl) {
++    const auto& m = settings().mods;
++    const bool together = state == "couple" || state == "demande" || state == "maries";
++    const bool love = m.livingLove.get();
++    const bool deep = love && m.livingLoveDeep.get();
++    const auto add = [&out](const char* label, const char* phrase) { out.push_back({ label, phrase }); };
++    const auto mood = [&] { if (m.livingMood.get()) add("How are you?", "How are you feeling today?"); };
++    const auto gossip = [&] { if (m.livingRumors.get()) add("Any gossip?", "Have you heard any gossip lately?"); };
++    const auto seen = [&] {
++        if (m.livingActions.get()) add("Seen me?", "Have you noticed what I've been up to lately?");
++    };
++    const auto secret = [&] { add("A secret?", "Would you tell me a secret? I promise I'll keep it to myself."); };
++    if (!knows) {
++        add("Hello!", "Hello! We haven't met yet, I'm so happy to meet you.");
++        add("About you", "Tell me a bit about yourself! What do you like to do?");
++        add("Neighbors", "Do you know the other villagers well?");
++    } else if (friendship < 0 && !together) {
++        add("Sorry", "I'm sorry if I hurt you, I didn't mean to.");
++        add("Make peace?", "Could the two of us start over on good terms?");
++        if (m.livingMood.get()) add("How are you?", "You look upset, what's wrong?");
++        add("Make it up?", "What could I do to make it up to you?");
++        add("Compliment", "You know, I still like you a lot.");
++    } else if (friendship < 30 && !together) {
++        mood();
++        add("About you", "Tell me a bit about yourself! What do you like to do?");
++        seen();
++        add("Neighbors", "What do you think of your neighbors?");
++        add("Kind words", "It's always nice to talk with you!");
++    } else if (love && state == "maries") {
++        add("Sweet words", "I'm so happy to be married to you, you know?");
++        add("Missed you", "I missed you today, sweetheart.");
++        add("Our life", "What has made you happiest since our wedding?");
++        add("Our plans", "What would you like the two of us to do in the coming days?");
++        if (m.livingRumors.get()) add("Any gossip?", "Have you heard any gossip lately, sweetheart?");
++        add("A hug?", "Come here, let me give you a big hug!");
++    } else if (love && together) {
++        add("I love you", "I love you, you know?");
++        add("Missed you", "I missed you, I couldn't wait to see you again.");
++        add("Think of me?", "Did you think of me today?");
++        add("Our future", "How do you imagine our future together?");
++        if (deep && state == "couple" && friendship >= 80) {
++            add("Proposal", "I have a very important question to ask you... Will you marry me?");
++        }
++        add("A hug?", "Come here, let me give you a big hug!");
++    } else if (love && friendship >= 70) {
++        add("Think of me?", "Do you ever think of me when we're apart?");
++        add("Compliment", girl ? "You look really lovely today, you know?" : "You look really handsome today, you know?");
++        secret();
++        add("Your ideal?", "What is your ideal sweetheart like?");
++        add("A flower", "I picked a flower for you. It made me think of you.");
++        if (deep && state != "declare") {
++            add("Confession", "I have something to confess... I like you a lot. Would you be my sweetheart?");
++        }
++        mood();
++    } else if (friendship >= 50) {
++        mood();
++        secret();
++        gossip();
++        add("A memory", "What's your best memory with me?");
++        add("Advice", "I could use a friend's advice... Can I ask you something?");
++        add("Compliment", "You really are my best friend, you know?");
++        add("A gift?", "Would you have a little gift for me?");
++    } else {
++        mood();
++        gossip();
++        seen();
++        add("Neighbors", "What do you think of your neighbors?");
++        add("Passions", "What are you passionate about these days?");
++        add("Compliment", "You really are an amazing person, you know?");
++        add("A gift?", "Would you have a little gift for me?");
++    }
++}
++
 +// Raccourcis de la fenetre de discussion, selon les options du menu Mods et le palier d'amitie
 +// avec l'habitant (fache, connaissance, amis, meilleurs amis, sentiment).
 +std::vector<PadKeyboard::Shortcut> chat_shortcuts() {
@@ -4790,9 +4972,13 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +            const auto& q = book["quetes"][player][v.name];
 +            if (q.is_object() && q.value("etat", "") == "en_cours" && q.contains("code") && q["code"].is_number()) {
 +                const std::string objet = q.value("objet", "");
-+                out.push_back({ "Donner : " + objet, "\x01" + std::to_string(q["code"].get<int>()) + "|" + objet });
++                out.push_back({ living::L("Donner : ", "Give: ") + living::show(objet), "\x01" + std::to_string(q["code"].get<int>()) + "|" + objet });
 +            }
 +        }
++    }
++    if (living::english()) {
++        english_shortcuts(out, state, knows, friendship, girl);
++        return out;
 +    }
 +    if (!knows) {
 +        // Premiere rencontre.
@@ -4925,6 +5111,9 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +std::string date_fr(int m, int d) {
 +    static const char* kMois[] = {"janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
 +                                  "septembre", "octobre", "novembre", "décembre"};
++    static const char* kMonths[] = {"January", "February", "March", "April", "May", "June", "July", "August",
++                                    "September", "October", "November", "December"};
++    if (living::english()) return std::string(kMonths[(m - 1) % 12]) + " " + std::to_string(d);
 +    return std::to_string(d) + (d == 1 ? "er " : " ") + kMois[(m - 1) % 12];
 +}
 +
@@ -5001,18 +5190,18 @@ index 0000000000000000000000000000000000000000..b20449d9c55c1131a1f73de3c021cb6b
 +
 +    std::string rml;
 +    for (const auto& e : list) {
-+        const std::string when = e.days == 0 ? "aujourd'hui !"
-+                               : e.days == 1 ? "demain (" + date_fr(e.bm, e.bd) + ")"
-+                                             : "dans " + std::to_string(e.days) + " jours (" + date_fr(e.bm, e.bd) + ")";
-+        const std::string who = e.player ? "Ton anniversaire" : "Anniversaire de <span style=\"font-weight: bold;\">" + escape(e.who) + "</span>";
++        const std::string when = e.days == 0 ? living::L("aujourd'hui !", "today!")
++                               : e.days == 1 ? living::L("demain (", "tomorrow (") + date_fr(e.bm, e.bd) + ")"
++                                             : living::L("dans ", "in ") + std::to_string(e.days) + living::L(" jours (", " days (") + date_fr(e.bm, e.bd) + ")";
++        const std::string who = e.player ? living::L("Ton anniversaire", "Your birthday") : living::L("Anniversaire de <span style=\"font-weight: bold;\">", "Birthday of <span style=\"font-weight: bold;\">") + escape(e.who) + "</span>";
 +        const char* color = e.days == 0 ? "#e05a8a" : (e.player ? "#2e9d57" : "#c98a1b");
 +        rml += "<div style=\"display: block; margin: 0.3em 0;\">" + who + " : <span style=\"background-color: " + color +
 +               "; color: #ffffff; font-weight: bold; border-radius: 10dp; padding: 2dp 10dp;\">" + escape(when) + "</span></div>";
 +    }
-+    rml += "<div style=\"display: block; margin-top: 0.8em; color: #7a6f60;\">Pense à leur parler, ou à préparer un petit cadeau !</div>";
++    rml += living::L("<div style=\"display: block; margin-top: 0.8em; color: #7a6f60;\">Pense à leur parler, ou à préparer un petit cadeau !</div>", "<div style=\"display: block; margin-top: 0.8em; color: #7a6f60;\">Remember to talk to them, or prepare a little gift!</div>");
 +
 +    auto modal = std::make_unique<Modal>(Modal::Props{
-+        .title = "Anniversaires à venir",
++        .title = living::L("Anniversaires à venir", "Upcoming birthdays"),
 +        .bodyRml = rml,
 +        .actions = {{"OK", [](Modal&) { close_birthday_notice(); }}},
 +        .onDismiss = [](Modal&) { close_birthday_notice(); },
@@ -5137,10 +5326,10 @@ index c9a54c29dcc2060f51f595bf72d6ecda04f245d9..3429458d89b2079e7eb7f68dc80aba28
          push(std::make_unique<Modal>(Modal::Props{
 diff --git a/pc/src/ui/mods.cpp b/pc/src/ui/mods.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513e9ec971d
+index 0000000000000000000000000000000000000000..2981e8b824937a4995c1c22876aa0c98b083a3ff
 --- /dev/null
 +++ b/pc/src/ui/mods.cpp
-@@ -0,0 +1,885 @@
+@@ -0,0 +1,893 @@
 +#include "acgc/ui/mods.hpp"
 +
 +#include "acgc/settings.hpp"
@@ -5250,7 +5439,7 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +
 +std::string chip(const std::string& text, const std::string& color) {
 +    return "<span style=\"background-color: " + color + "; color: #ffffff; border-radius: 8dp; padding: 1dp 8dp; "
-+           "font-size: 0.85em; font-weight: bold; margin-right: 6dp; white-space: nowrap;\">" + esc(text) + "</span>";
++           "font-size: 0.85em; font-weight: bold; margin-right: 6dp; white-space: nowrap;\">" + esc(living::show(text)) + "</span>";
 +}
 +
 +std::string gauge(int percent, const std::string& color) {
@@ -5291,7 +5480,7 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +// Lien entre habitants (0..255, 128 = neutre) affiche de -100 a +100, arrondi a la dizaine.
 +std::string signed_link(int r) {
 +    const int d = living::relation_display(r);
-+    return d == 0 ? "lien 0" : (d > 0 ? "lien +" : "lien ") + std::to_string(d);
++    return d == 0 ? living::L("lien 0", "link 0") : (d > 0 ? living::L("lien +", "link +") : living::L("lien ", "link ")) + std::to_string(d);
 +}
 +
 +std::string effect_chip(int n) {
@@ -5326,7 +5515,7 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +            ++count;
 +        }
 +    }
-+    return count ? body : para("Aucune rencontre pour l'instant : elles arrivent pendant que tu joues.", "opacity: 0.7;");
++    return count ? body : para(living::L("Aucune rencontre pour l'instant : elles arrivent pendant que tu joues.", "No meetings yet: they happen while you play."), "opacity: 0.7;");
 +}
 +
 +// Humeur du moment (cerveau IA, livre.json) : couleur de la pastille.
@@ -5351,7 +5540,7 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +        return "";
 +    }
 +    const std::string why = h.value("raison", "");
-+    return "<div style=\"margin-top: 6dp;\">Humeur : " + chip(mood, mood_color(mood)) +
++    return living::L("<div style=\"margin-top: 6dp;\">Humeur : ", "<div style=\"margin-top: 6dp;\">Mood: ") + chip(mood, mood_color(mood)) +
 +           (why.empty() ? "" : "<span style=\"opacity: 0.7; font-size: 0.85em;\">" + esc(why) + "</span>") +
 +           "</div>";
 +}
@@ -5379,7 +5568,7 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +
 +std::string love_line(const nlohmann::json& book, const std::string& player, const std::string& name) {
 +    const std::string c = love_chip(love_state(book, player, name));
-+    return c.empty() ? "" : "<div style=\"margin-top: 6dp;\">Cœur : " + c + "</div>";
++    return c.empty() ? "" : living::L("<div style=\"margin-top: 6dp;\">Cœur : ", "<div style=\"margin-top: 6dp;\">Heart: ") + c + "</div>";
 +}
 +
 +std::string villager_page(const living::VillagerView& v, const nlohmann::json& book, const std::string& player) {
@@ -5390,30 +5579,30 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +    std::string head = std::string("<div style=\"font-size: 1.7em; font-weight: bold; color: ") + kTitle + ";\">" +
 +                       esc(v.name) + "</div><div style=\"margin: 4dp 0 8dp 0;\">" + chip(v.personality, "#8d6e4c") +
 +                       (v.isAi ? chip("IA", "#5b7fd6") : "") + "</div>" +
-+                       "<div>Avec toi : " + chip(v.friendship, fcolor) +
-+                       (v.knowsPlayer ? "<span style=\"opacity: 0.7;\">amitié " + std::to_string(living::friendship_display(v.friendshipValue)) +
++                       living::L("<div>Avec toi : ", "<div>With you: ") + chip(v.friendship, fcolor) +
++                       (v.knowsPlayer ? living::L("<span style=\"opacity: 0.7;\">amitié ", "<span style=\"opacity: 0.7;\">friendship ") + std::to_string(living::friendship_display(v.friendshipValue)) +
 +                                            " / 100</span>"
 +                                      : "") +
 +                       "</div>" + gauge(fpercent, fcolor) + mood_line(book, v.name) +
 +                       love_line(book, player, v.name);
 +    if (book.contains("anniversaires") && book["anniversaires"].is_object() &&
 +        book["anniversaires"].contains(v.name) && book["anniversaires"][v.name].is_string()) {
-+        head += "<div style=\"margin-top: 6dp;\">Anniversaire : " +
++        head += living::L("<div style=\"margin-top: 6dp;\">Anniversaire : ", "<div style=\"margin-top: 6dp;\">Birthday: ") +
 +                chip(book["anniversaires"][v.name].get<std::string>(), "#c98a1b") + "</div>";
 +    }
 +    if (book.contains("quetes") && book["quetes"].is_object() && book["quetes"].contains(player) &&
 +        book["quetes"][player].is_object() && book["quetes"][player].contains(v.name)) {
 +        const auto& q = book["quetes"][player][v.name];
 +        if (q.is_object() && q.value("etat", "") == "en_cours") {
-+            head += "<div style=\"margin-top: 6dp;\">Te demande : " + chip(q.value("objet", ""), "#3f8fc4") +
-+                    "<span style=\"opacity: 0.7;\">(bouton « Donner » dans la discussion)</span></div>";
++            head += living::L("<div style=\"margin-top: 6dp;\">Te demande : ", "<div style=\"margin-top: 6dp;\">Asks you for: ") + chip(q.value("objet", ""), "#3f8fc4") +
++                    living::L("<span style=\"opacity: 0.7;\">(bouton « Donner » dans la discussion)</span></div>", "<span style=\"opacity: 0.7;\">(\"Give\" button in the chat)</span></div>");
 +        }
 +    }
 +    if (book.contains("quetes_faites") && book["quetes_faites"].is_object() &&
 +        book["quetes_faites"].contains(player) && book["quetes_faites"][player].is_object() &&
 +        book["quetes_faites"][player].contains(v.name) && book["quetes_faites"][player][v.name].is_number()) {
 +        const int n = book["quetes_faites"][player][v.name].get<int>();
-+        head += "<div style=\"margin-top: 4dp; opacity: 0.8;\">Services rendus : " + std::to_string(n) + "</div>";
++        head += living::L("<div style=\"margin-top: 4dp; opacity: 0.8;\">Services rendus : ", "<div style=\"margin-top: 4dp; opacity: 0.8;\">Errands done: ") + std::to_string(n) + "</div>";
 +    }
 +    out += card("", head);
 +
@@ -5424,14 +5613,14 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +    }
 +    const std::string resume = str(page, "resume");
 +    if (!resume.empty() || page.contains("echanges")) {
-+        std::string body = para(resume.empty() ? "Le résumé s'écrira après quelques échanges." : resume,
++        std::string body = para(resume.empty() ? living::L("Le résumé s'écrira après quelques échanges.", "The summary will be written after a few exchanges.") : resume,
 +                                "line-height: 1.35em;");
 +        std::string meta;
 +        if (page.contains("echanges") && page["echanges"].is_number()) {
-+            meta = std::to_string(page["echanges"].get<int>()) + " message(s) de ta part";
++            meta = std::to_string(page["echanges"].get<int>()) + living::L(" message(s) de ta part", " message(s) from you");
 +        }
 +        if (!str(page, "derniere").empty()) {
-+            meta += (meta.empty() ? "" : "  ·  ") + std::string("dernière discussion le ") + str(page, "derniere");
++            meta += (meta.empty() ? "" : "  ·  ") + std::string(living::L("dernière discussion le ", "last chat on ")) + str(page, "derniere");
 +        }
 +        if (!meta.empty()) {
 +            body += muted(meta);
@@ -5443,9 +5632,9 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +            }
 +            body += "</div>";
 +        }
-+        out += card("Vos conversations", body);
++        out += card(living::L("Vos conversations", "Your conversations"), body);
 +    } else if (v.isAi) {
-+        out += card("Vos conversations", para("Vous n'avez pas encore vraiment discuté. Va lui parler !",
++        out += card(living::L("Vos conversations", "Your conversations"), para(living::L("Vous n'avez pas encore vraiment discuté. Va lui parler !", "You haven't really talked yet. Go say hello!"),
 +                                              "opacity: 0.75;"));
 +    }
 +    if (page.contains("souvenirs") && page["souvenirs"].is_array() && !page["souvenirs"].empty()) {
@@ -5453,10 +5642,10 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +        for (const auto& t : page["souvenirs"]) {
 +            if (t.is_string()) body += para("•  " + t.get<std::string>());
 +        }
-+        out += card("Ce que " + v.name + " a retenu de toi", body);
++        out += card(living::L("Ce que ", "What ") + v.name + living::L(" a retenu de toi", " remembers about you"), body);
 +    }
 +    if (!str(page, "humeur").empty()) {
-+        out += card("Son humeur envers toi", para(str(page, "humeur"), "opacity: 0.9;"));
++        out += card(living::L("Son humeur envers toi", "Their mood toward you"), para(str(page, "humeur"), "opacity: 0.9;"));
 +    }
 +    // Journal intime : une page par jour de jeu, ecrite par l'habitant lui-meme.
 +    if (book.contains("journaux") && book["journaux"].is_object() && book["journaux"].contains(v.name) &&
@@ -5471,12 +5660,12 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +                     "<div style=\"line-height: 1.35em; padding-left: 8dp; border-left: 3dp " +
 +                     std::string(kEdge) + ";\">" + esc(p.value("texte", "")) + "</div></div>";
 +        }
-+        out += card("Journal intime de " + v.name, pages);
++        out += card(living::L("Journal intime de ", "Diary of ") + v.name, pages);
 +    }
 +    if (!str(page, "citation").empty()) {
-+        out += card("Sa dernière parole",
++        out += card(living::L("Sa dernière parole", "Their last words"),
 +                    "<div style=\"font-size: 1.05em; padding-left: 8dp; border-left: 3dp " +
-+                        std::string(kEdge) + ";\">« " + esc(str(page, "citation")) + " »</div>");
++                        std::string(kEdge) + living::L(";\">« ", ";\">\"") + esc(str(page, "citation")) + living::L(" »</div>", "\"</div>"));
 +    }
 +    // Liens avec les voisins (vrais liens de la sauvegarde, vus par cet habitant).
 +    std::string links;
@@ -5489,9 +5678,9 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +                 "</span>" + gauge((living::relation_display(o.relationValue) + 100) / 2, color) + "</div>";
 +    }
 +    if (!links.empty()) {
-+        out += card("Ses voisins", links);
++        out += card(living::L("Ses voisins", "Their neighbors"), links);
 +    }
-+    out += card("Chronique : " + v.name, chronicle(book, v.name, 8));
++    out += card(living::L("Chronique : ", "Chronicle: ") + v.name, chronicle(book, v.name, 8));
 +    return out;
 +}
 +
@@ -5502,8 +5691,8 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +    std::string out = card(
 +        "", std::string("<div style=\"font-size: 1.7em; font-weight: bold; color: ") + kTitle + ";\">" + esc(v.name) +
 +                "</div><div style=\"margin: 4dp 0 8dp 0;\">" + chip(v.personality, "#8d6e4c") +
-+                (v.isAi ? chip("IA", "#5b7fd6") : "") + "</div><div>Avec toi : " + chip(v.friendship, fcolor) +
-+                (v.knowsPlayer ? "<span style=\"opacity: 0.7;\">amitié " + std::to_string(living::friendship_display(v.friendshipValue)) +
++                (v.isAi ? chip("IA", "#5b7fd6") : "") + living::L("</div><div>Avec toi : ", "</div><div>With you: ") + chip(v.friendship, fcolor) +
++                (v.knowsPlayer ? living::L("<span style=\"opacity: 0.7;\">amitié ", "<span style=\"opacity: 0.7;\">friendship ") + std::to_string(living::friendship_display(v.friendshipValue)) +
 +                                     " / 100</span>"
 +                               : "") +
 +                "</div>" + gauge(fpercent, fcolor));
@@ -5524,62 +5713,62 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +            if (seen.name == v.name) theirs += row(other.name, seen.relationValue, seen.relation);
 +        }
 +    }
-+    if (!mine.empty()) out += card("Ce que " + v.name + " pense des autres", mine);
-+    if (!theirs.empty()) out += card("Ce que les autres pensent de " + v.name, theirs);
++    if (!mine.empty()) out += card(living::L("Ce que ", "What ") + v.name + living::L(" pense des autres", " thinks of the others"), mine);
++    if (!theirs.empty()) out += card(living::L("Ce que les autres pensent de ", "What the others think of ") + v.name, theirs);
 +    return out;
 +}
 +
 +std::string legend_page(bool guide = false) {
 +    std::string amitie =
-+        para("L'amitié de chaque habitant avec toi va de -100 à +100. Elle monte quand tu lui parles gentiment "
-+             "(+1 poli, +2 compliment, +3 très touchant) et baisse si tu es sec ou méchant.") +
-+        "<div style=\"margin-top: 6dp;\">" + chip("fâché", friendship_color(-1, true)) + "moins de 0</div>" +
-+        "<div>" + chip("connaissance", friendship_color(5, true)) + "de 0 à 29</div>" +
-+        "<div>" + chip("amis", friendship_color(51, true)) + "de 30 à 49</div>" +
-+        "<div>" + chip("meilleurs amis", friendship_color(76, true)) + "de 50 à 69</div>" +
-+        "<div>" + chip("sentiment", friendship_color(108, true)) + "70 et plus</div>" +
-+        "<div>" + chip("ne te connaît pas encore", friendship_color(0, false)) + "jamais parlé</div>";
++        para(living::L("L'amitié de chaque habitant avec toi va de -100 à +100. Elle monte quand tu lui parles gentiment "
++             "(+1 poli, +2 compliment, +3 très touchant) et baisse si tu es sec ou méchant.", "Each villager's friendship with you goes from -100 to +100. It rises when you speak kindly (+1 polite, +2 compliment, +3 very touching) and drops if you are curt or mean.")) +
++        "<div style=\"margin-top: 6dp;\">" + chip("fâché", friendship_color(-1, true)) + living::L("moins de 0</div>", "below 0</div>") +
++        "<div>" + chip("connaissance", friendship_color(5, true)) + living::L("de 0 à 29</div>", "0 to 29</div>") +
++        "<div>" + chip("amis", friendship_color(51, true)) + living::L("de 30 à 49</div>", "30 to 49</div>") +
++        "<div>" + chip("meilleurs amis", friendship_color(76, true)) + living::L("de 50 à 69</div>", "50 to 69</div>") +
++        "<div>" + chip("sentiment", friendship_color(108, true)) + living::L("70 et plus</div>", "70 and up</div>") +
++        "<div>" + chip("ne te connaît pas encore", friendship_color(0, false)) + living::L("jamais parlé</div>", "never talked</div>");
 +    std::string relations =
-+        para("Les habitants ont aussi un lien entre eux, de -100 à +100 (0 = neutre, quand ils ne se sont "
++        para(living::L("Les habitants ont aussi un lien entre eux, de -100 à +100 (0 = neutre, quand ils ne se sont "
 +             "encore rien dit de marquant). Il évolue avec leurs "
 +             "rencontres (environ toutes les 12 minutes de jeu) et avec ce que tu leur racontes sur leurs voisins. "
-+             "") +
-+        "<div style=\"margin-top: 6dp;\">" + chip("ne s'entendent pas", relation_color(50)) + "-40 et moins</div>" +
-+        "<div>" + chip("un peu froids", relation_color(100)) + "de -39 à -10</div>" +
-+        "<div>" + chip("neutre", relation_color(128)) + "de -9 à +29</div>" +
-+        "<div>" + chip("s'apprécient", relation_color(180)) + "de +30 à +69</div>" +
-+        "<div>" + chip("très proches", relation_color(230)) + "+70 et plus</div>" +
-+        para("Se brouiller va vite, devenir proches demande beaucoup de bons moments.", "margin-top: 6dp;");
-+    std::string effets = "<div>" + effect_chip(2) + "la scène ou la parole a rapproché les habitants</div>" +
-+                         "<div>" + effect_chip(-1) + "elle les a éloignés</div>" + "<div>" + chip("IA", "#5b7fd6") +
-+                         "habitant qui parle avec l'IA</div>";
++             "", "Villagers also have a bond with each other, from -100 to +100 (0 = neutral, when nothing special has happened between them yet). It changes with their meetings (about every 12 minutes of play) and with what you tell them about their neighbors. ")) +
++        "<div style=\"margin-top: 6dp;\">" + chip("ne s'entendent pas", relation_color(50)) + living::L("-40 et moins</div>", "-40 and below</div>") +
++        "<div>" + chip("un peu froids", relation_color(100)) + living::L("de -39 à -10</div>", "-39 to -10</div>") +
++        "<div>" + chip("neutre", relation_color(128)) + living::L("de -9 à +29</div>", "-9 to +29</div>") +
++        "<div>" + chip("s'apprécient", relation_color(180)) + living::L("de +30 à +69</div>", "+30 to +69</div>") +
++        "<div>" + chip("très proches", relation_color(230)) + living::L("+70 et plus</div>", "+70 and up</div>") +
++        para(living::L("Se brouiller va vite, devenir proches demande beaucoup de bons moments.", "Falling out is quick; becoming close takes many good moments."), "margin-top: 6dp;");
++    std::string effets = "<div>" + effect_chip(2) + living::L("la scène ou la parole a rapproché les habitants</div>", "the scene or the words brought the villagers closer</div>") +
++                         "<div>" + effect_chip(-1) + living::L("elle les a éloignés</div>", "it pushed them apart</div>") + "<div>" + chip("IA", "#5b7fd6") +
++                         living::L("habitant qui parle avec l'IA</div>", "villager who talks with the AI</div>");
 +    const auto row = [](const std::string& left, const std::string& text) {
 +        return "<div style=\"margin-bottom: 4dp;\">" + left + esc(text) + "</div>";
 +    };
 +    std::string ton =
-+        row(chip("fâché", friendship_color(-20, true)), "il te parle mal : froid, sec, boudeur. Sous -30, très mal "
-+                                                         "(cassant, sarcastique), sans grossièretés.") +
-+        row(chip("connaissance", friendship_color(5, true)), "il parle normalement, gentiment.") +
-+        row(chip("amis", friendship_color(51, true)), "il parle normalement, avec naturel et bonne humeur.") +
-+        row(chip("meilleurs amis", friendship_color(76, true)), "il te fait des confidences : secrets, doutes, projets, "
-+                                                                "ce qu'il pense vraiment des voisins.") +
-+        row(chip("sentiment", friendship_color(108, true)), "il est tendre et ému : c'est là que l'amour peut naître.");
++        row(chip("fâché", friendship_color(-20, true)), living::L("il te parle mal : froid, sec, boudeur. Sous -30, très mal "
++                                                         "(cassant, sarcastique), sans grossièretés.", "speaks harshly: cold, curt, sulky. Below -30, very harshly (cutting, sarcastic), without swearing.")) +
++        row(chip("connaissance", friendship_color(5, true)), living::L("il parle normalement, gentiment.", "speaks normally and kindly.")) +
++        row(chip("amis", friendship_color(51, true)), living::L("il parle normalement, avec naturel et bonne humeur.", "speaks normally, naturally and cheerfully.")) +
++        row(chip("meilleurs amis", friendship_color(76, true)), living::L("il te fait des confidences : secrets, doutes, projets, "
++                                                                "ce qu'il pense vraiment des voisins.", "confides in you: secrets, doubts, plans, what they really think of the neighbors.")) +
++        row(chip("sentiment", friendship_color(108, true)), living::L("il est tendre et ému : c'est là que l'amour peut naître.", "is tender and moved: this is where love can begin."));
 +    std::string amour =
-+        para("Options « Amour (discret) » et « Amour (poussé) » du menu Mods. Tous les couples sont possibles ; chaque "
-+             "habitant a sa propre orientation, et « Ton personnage est attiré par » règle la tienne.") +
-+        row(chip("béguin", "#e889b0"), "dès 70 d'amitié (et 8 messages), s'il peut être attiré par toi, il craque en secret : "
-+                                       "il rougit, te complimente, t'écrit des lettres tendres.") +
-+        row(chip("déclaré", "#d9548a"), "(poussé) dès 85, il t'avoue ses sentiments ; tu peux aussi te déclarer "
-+                                        "(raccourci « Déclaration »).") +
-+        row(chip("en couple", "#c2185b"), "vous êtes amoureux : petits surnoms, tendresse. Les autres qui avaient le "
-+                                          "béguin sont jaloux, et la nouvelle devient une rumeur.") +
-+        row(chip("demande en mariage", "#ad1457"), "après un jour en couple et 90 d'amitié, il te demande ta main ; "
-+                                                   "tu peux aussi le faire (raccourci, dès 80).") +
-+        row(chip("marié", "#8e24aa"), "cadeau souvenir par la poste, tout le village fête la nouvelle, et chaque mois "
-+                                      "il fête votre anniversaire de mariage.") +
-+        row(chip("séparés", "#8e7c8a"), "si l'amitié tombe sous 30, le couple ou le mariage se sépare.");
-+    std::string humeurs = para("Chaque habitant se lève avec une humeur liée à son caractère ; tes paroles, les "
-+                               "cadeaux et les rencontres la font changer. Une émotion forte dure environ 3 heures.") +
++        para(living::L("Options « Amour (discret) » et « Amour (poussé) » du menu Mods. Tous les couples sont possibles ; chaque "
++             "habitant a sa propre orientation, et « Ton personnage est attiré par » règle la tienne.", "Options \"Love (subtle)\" and \"Love (full)\" in the Mods menu. Every couple is possible; each villager has their own orientation, and \"Your character likes\" sets yours.")) +
++        row(chip("béguin", "#e889b0"), living::L("dès 70 d'amitié (et 8 messages), s'il peut être attiré par toi, il craque en secret : "
++                                       "il rougit, te complimente, t'écrit des lettres tendres.", "from 70 friendship (and 8 messages), if they can be attracted to you, they have a secret crush: they blush, compliment you, write tender letters.")) +
++        row(chip("déclaré", "#d9548a"), living::L("(poussé) dès 85, il t'avoue ses sentiments ; tu peux aussi te déclarer "
++                                        "(raccourci « Déclaration »).", "(full) from 85, they confess their feelings; you can also confess (\"Confession\" shortcut).")) +
++        row(chip("en couple", "#c2185b"), living::L("vous êtes amoureux : petits surnoms, tendresse. Les autres qui avaient le "
++                                          "béguin sont jaloux, et la nouvelle devient une rumeur.", "you are in love: pet names, tenderness. Others who had a crush are jealous, and the news becomes a rumor.")) +
++        row(chip("demande en mariage", "#ad1457"), living::L("après un jour en couple et 90 d'amitié, il te demande ta main ; "
++                                                   "tu peux aussi le faire (raccourci, dès 80).", "after one day as a couple and 90 friendship, they propose to you; you can also propose (shortcut, from 80).")) +
++        row(chip("marié", "#8e24aa"), living::L("cadeau souvenir par la poste, tout le village fête la nouvelle, et chaque mois "
++                                      "il fête votre anniversaire de mariage.", "a keepsake by mail, the whole village celebrates, and every month they celebrate your wedding anniversary.")) +
++        row(chip("séparés", "#8e7c8a"), living::L("si l'amitié tombe sous 30, le couple ou le mariage se sépare.", "if friendship drops below 30, the couple or marriage breaks up."));
++    std::string humeurs = para(living::L("Chaque habitant se lève avec une humeur liée à son caractère ; tes paroles, les "
++                               "cadeaux et les rencontres la font changer. Une émotion forte dure environ 3 heures.", "Each villager wakes up in a mood tied to their personality; your words, gifts and meetings change it. A strong emotion lasts about 3 hours.")) +
 +                          "<div>";
 +    for (const char* m : { "ravi", "joyeux", "content", "neutre", "pensif", "fatigué", "triste", "agacé", "vexé",
 +                           "en colère" }) {
@@ -5587,91 +5776,91 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +    }
 +    humeurs += "</div>";
 +    std::string rumeurs =
-+        row(chip("vu de ses yeux", "#5b8f3a"), "un voisin t'a vu faire quelque chose (vente, cadeau, don au musée...).") +
-+        row(chip("confiée par toi", "#c06a2b"), "tu as raconté un potin à un habitant.") +
-+        row(chip("née d'une rencontre", "#8a5bb5"), "une scène croustillante entre deux voisins.") +
-+        row(chip("amour", "#c2185b"), "couples, mariages, séparations.") +
-+        para("Elles passent d'un habitant à l'autre et se déforment ; certains n'y croient pas.");
++        row(chip("vu de ses yeux", "#5b8f3a"), living::L("un voisin t'a vu faire quelque chose (vente, cadeau, don au musée...).", "a neighbor saw you do something (sale, gift, museum donation...).")) +
++        row(chip("confiée par toi", "#c06a2b"), living::L("tu as raconté un potin à un habitant.", "you told a villager some gossip.")) +
++        row(chip("née d'une rencontre", "#8a5bb5"), living::L("une scène croustillante entre deux voisins.", "a juicy scene between two neighbors.")) +
++        row(chip("amour", "#c2185b"), living::L("couples, mariages, séparations.", "couples, weddings, breakups.")) +
++        para(living::L("Elles passent d'un habitant à l'autre et se déforment ; certains n'y croient pas.", "They pass from one villager to the next and get distorted; some don't believe them."));
 +    std::string commandes =
-+        row(chip("Envoyer", "#7a4e1d"), "Entrée, Start ou le bouton Envoyer. Case vide = au revoir.") +
-+        row(chip("Effacer", "#7a4e1d"), "Retour arrière, B ou X (Suppr efface après le curseur).") +
-+        row(chip("Curseur", "#7a4e1d"), "clic dans la case ; flèches ou croix : gauche/droite = une lettre, "
-+                                        "haut = fin, bas = début.") +
-+        row(chip("Clavier", "#7a4e1d"), "à la manette, le stick gauche parcourt les touches ; Maj = une majuscule.") +
-+        row(chip("Raccourcis", "#7a4e1d"), "des phrases toutes prêtes, qui changent selon ton amitié (voir plus haut).") +
-+        row(chip("Au revoir", "#7a4e1d"), "termine la discussion ; le sujet est clos pour la prochaine fois.");
++        row(chip("Envoyer", "#7a4e1d"), living::L("Entrée, Start ou le bouton Envoyer. Case vide = au revoir.", "Enter, Start or the Send button. Empty box = goodbye.")) +
++        row(chip("Effacer", "#7a4e1d"), living::L("Retour arrière, B ou X (Suppr efface après le curseur).", "Backspace, B or X (Delete erases after the cursor).")) +
++        row(chip("Curseur", "#7a4e1d"), living::L("clic dans la case ; flèches ou croix : gauche/droite = une lettre, "
++                                        "haut = fin, bas = début.", "click in the box; arrows or D-pad: left/right = one letter, up = end, down = start.")) +
++        row(chip("Clavier", "#7a4e1d"), living::L("à la manette, le stick gauche parcourt les touches ; Maj = une majuscule.", "on a controller, the left stick moves over the keys; Shift = one capital letter.")) +
++        row(chip("Raccourcis", "#7a4e1d"), living::L("des phrases toutes prêtes, qui changent selon ton amitié (voir plus haut).", "ready-made sentences that change with your friendship (see above).")) +
++        row(chip("Au revoir", "#7a4e1d"), living::L("termine la discussion ; le sujet est clos pour la prochaine fois.", "ends the chat; the topic is closed for next time."));
 +    std::string raccourcis =
-+        para("Sous le clavier de la discussion, les raccourcis changent selon ton amitié avec l'habitant :") +
-+        row(chip("nouveau", friendship_color(0, false)), "Bonjour !, Parle-moi de toi, Tes voisins.") +
-+        row(chip("fâché", friendship_color(-20, true)), "Pardon, On fait la paix ?, Ça va ?, Me rattraper ?, Compliment.") +
-+        row(chip("connaissance", friendship_color(5, true)), "Ça va ?, Parle-moi de toi, Tu m'as vu ?, Tes voisins, Gentillesse.") +
-+        row(chip("amis", friendship_color(51, true)), "Ça va ?, Des ragots ?, Tu m'as vu ?, Tes voisins, Tes passions, Compliment, Un cadeau ?") +
-+        row(chip("meilleurs amis", friendship_color(76, true)), "Ça va ?, Un secret ?, Des ragots ?, Un souvenir, Un conseil, Compliment, Un cadeau ?") +
-+        row(chip("sentiment", friendship_color(108, true)), "Tu penses à moi ?, Compliment tendre, Un secret ?, Ton idéal ?, Une fleur, "
-+                                                           "Déclaration (amour poussé), Ça va ?") +
-+        row(chip("en couple", "#c2185b"), "Je t'aime, Tu m'as manqué, Tu penses à moi ?, Notre avenir, Un câlin ? ; "
-+                                          "dès 80 : Demande en mariage.") +
-+        row(chip("marié", "#8e24aa"), "Mots doux, Tu m'as manqué, Notre vie, Nos projets, Des ragots ?, Un câlin ?") +
-+        para("Ragots, humeur, actions et amour n'apparaissent que si leur option est activée dans Mods.");
++        para(living::L("Sous le clavier de la discussion, les raccourcis changent selon ton amitié avec l'habitant :", "Below the chat keyboard, the shortcuts change with your friendship with the villager:")) +
++        row(chip("nouveau", friendship_color(0, false)), living::L("Bonjour !, Parle-moi de toi, Tes voisins.", "Hello!, About you, Neighbors.")) +
++        row(chip("fâché", friendship_color(-20, true)), living::L("Pardon, On fait la paix ?, Ça va ?, Me rattraper ?, Compliment.", "Sorry, Make peace?, How are you?, Make it up?, Compliment.")) +
++        row(chip("connaissance", friendship_color(5, true)), living::L("Ça va ?, Parle-moi de toi, Tu m'as vu ?, Tes voisins, Gentillesse.", "How are you?, About you, Seen me?, Neighbors, Kind words.")) +
++        row(chip("amis", friendship_color(51, true)), living::L("Ça va ?, Des ragots ?, Tu m'as vu ?, Tes voisins, Tes passions, Compliment, Un cadeau ?", "How are you?, Any gossip?, Seen me?, Neighbors, Passions, Compliment, A gift?")) +
++        row(chip("meilleurs amis", friendship_color(76, true)), living::L("Ça va ?, Un secret ?, Des ragots ?, Un souvenir, Un conseil, Compliment, Un cadeau ?", "How are you?, A secret?, Any gossip?, A memory, Advice, Compliment, A gift?")) +
++        row(chip("sentiment", friendship_color(108, true)), living::L("Tu penses à moi ?, Compliment tendre, Un secret ?, Ton idéal ?, Une fleur, "
++                                                           "Déclaration (amour poussé), Ça va ?", "Think of me?, Compliment, A secret?, Your ideal?, A flower, Confession (full love), How are you?")) +
++        row(chip("en couple", "#c2185b"), living::L("Je t'aime, Tu m'as manqué, Tu penses à moi ?, Notre avenir, Un câlin ? ; "
++                                          "dès 80 : Demande en mariage.", "I love you, Missed you, Think of me?, Our future, A hug?; from 80: Proposal.")) +
++        row(chip("marié", "#8e24aa"), living::L("Mots doux, Tu m'as manqué, Notre vie, Nos projets, Des ragots ?, Un câlin ?", "Sweet words, Missed you, Our life, Our plans, Any gossip?, A hug?")) +
++        para(living::L("Ragots, humeur, actions et amour n'apparaissent que si leur option est activée dans Mods.", "Gossip, mood, actions and love only appear if their option is on in Mods."));
 +    std::string monde =
-+        para("Les habitants IA vivent au rythme de ta partie (date et heure du jeu) :") +
-+        row(chip("saison", "#5b8f3a"), "ils parlent de l'hiver, des cerisiers, de la chaleur ou des feuilles mortes.") +
-+        row(chip("fêtes", "#c06a2b"), "Noël, Halloween, feux d'artifice, concours de pêche... Ils en parlent le jour même "
-+                                      "et les jours qui précèdent.") +
-+        row(chip("leur anniversaire", "#c98a1b"), "chaque habitant a sa date (voir sa page) ; ce jour-là, il aimerait bien "
-+                                                  "qu'on le lui souhaite.") +
-+        row(chip("ton anniversaire", "#c98a1b"), "celui de ta partie : tes amis te le souhaitent, et chaque habitant à "
-+                                                 "30 d'amitié ou plus t'envoie un cadeau par la poste.");
++        para(living::L("Les habitants IA vivent au rythme de ta partie (date et heure du jeu) :", "AI villagers live by your game's date and time:")) +
++        row(chip("saison", "#5b8f3a"), living::L("ils parlent de l'hiver, des cerisiers, de la chaleur ou des feuilles mortes.", "they talk about winter, cherry blossoms, the heat or fallen leaves.")) +
++        row(chip("fêtes", "#c06a2b"), living::L("Noël, Halloween, feux d'artifice, concours de pêche... Ils en parlent le jour même "
++                                      "et les jours qui précèdent.", "Toy Day, Halloween, fireworks, fishing tourneys... They mention them on the day and the days before.")) +
++        row(chip("leur anniversaire", "#c98a1b"), living::L("chaque habitant a sa date (voir sa page) ; ce jour-là, il aimerait bien "
++                                                  "qu'on le lui souhaite.", "each villager has a date (see their page); on that day, they'd love a birthday wish.")) +
++        row(chip("ton anniversaire", "#c98a1b"), living::L("celui de ta partie : tes amis te le souhaitent, et chaque habitant à "
++                                                 "30 d'amitié ou plus t'envoie un cadeau par la poste.", "the one in your save: friends wish you a happy birthday, and each villager at 30 friendship or more mails you a gift."));
 +    std::string quetes =
-+        para("Parfois, un habitant te demande de lui apporter quelque chose : un fruit, des cerises, un poisson, "
-+             "un insecte, un coquillage, un champignon en novembre...") +
-+        row(chip("Donner", "#3f8fc4"), "quand tu l'as dans tes poches, ouvre une discussion avec lui et appuie sur le "
-+                                       "raccourci « Donner : ... », puis envoie.") +
-+        row(chip("merci", "#3f8fc4"), "il est ravi, son amitié monte de 5 et il t'envoie un cadeau par la poste.") +
-+        row(chip("2 jours", "#8e7c8a"), "sans l'objet au bout de 2 jours, il laisse tomber, un peu déçu.") +
-+        para("La demande en cours est notée sur sa page du Livre.");
++        para(living::L("Parfois, un habitant te demande de lui apporter quelque chose : un fruit, des cerises, un poisson, "
++             "un insecte, un coquillage, un champignon en novembre...", "Sometimes a villager asks you to bring something: a fruit, cherries, a fish, a bug, a shell, a mushroom in November...")) +
++        row(chip("Donner", "#3f8fc4"), living::L("quand tu l'as dans tes poches, ouvre une discussion avec lui et appuie sur le "
++                                       "raccourci « Donner : ... », puis envoie.", "when it's in your pockets, open a chat with them, press the \"Give: ...\" shortcut, then send.")) +
++        row(chip("merci", "#3f8fc4"), living::L("il est ravi, son amitié monte de 5 et il t'envoie un cadeau par la poste.", "they are delighted, friendship goes up by 5 and they mail you a gift.")) +
++        row(chip("2 jours", "#8e7c8a"), living::L("sans l'objet au bout de 2 jours, il laisse tomber, un peu déçu.", "without the item after 2 days, they give up, a bit disappointed.")) +
++        para(living::L("La demande en cours est notée sur sa page du Livre.", "The current request is shown on their page in the Book."));
 +    std::string reconciliation =
-+        para("Un habitant fâché (amitié sous 0) n'est pas rancunier pour toujours :") +
-+        row(chip("excuses", "#c0392b"), "des excuses sincères font remonter son amitié (jusqu'à +8, une fois par jour). "
-+                                        "Une phrase banale ne suffit pas.") +
-+        row(chip("service", "#3f8fc4"), "demande-lui comment te faire pardonner (raccourci « Me rattraper ? ») : il peut "
-+                                        "te réclamer un objet. Le lui donner le ramène en positif.") +
-+        row(chip("pardon", "#2e9d57"), "il ne te pardonne vraiment qu'une fois son amitié repassée au-dessus de 0 : il te "
-+                                       "le dit, et tout le village l'apprend.");
++        para(living::L("Un habitant fâché (amitié sous 0) n'est pas rancunier pour toujours :", "An angry villager (friendship below 0) doesn't hold a grudge forever:")) +
++        row(chip("excuses", "#c0392b"), living::L("des excuses sincères font remonter son amitié (jusqu'à +8, une fois par jour). "
++                                        "Une phrase banale ne suffit pas.", "a sincere apology raises friendship (up to +8, once a day). A bland sentence is not enough.")) +
++        row(chip("service", "#3f8fc4"), living::L("demande-lui comment te faire pardonner (raccourci « Me rattraper ? ») : il peut "
++                                        "te réclamer un objet. Le lui donner le ramène en positif.", "ask how to make it up to them (\"Make it up?\" shortcut): they may ask for an item. Giving it brings friendship back above 0.")) +
++        row(chip("pardon", "#2e9d57"), living::L("il ne te pardonne vraiment qu'une fois son amitié repassée au-dessus de 0 : il te "
++                                       "le dit, et tout le village l'apprend.", "they only truly forgive you once friendship is back above 0: they tell you, and the whole village hears about it."));
 +    std::string autres =
-+        row(chip("initiative", "#5b7fd6"), "un habitant IA vient parfois te parler de lui-même.") +
-+        row(chip("cadeau", "#5b7fd6"), "s'il te promet un cadeau, il arrive par la poste quelques minutes plus tard.") +
-+        row(chip("lettre", "#5b7fd6"), "un habitant qui te connaît bien t'écrit parfois spontanément.") +
-+        row(chip("mémoire", "#5b7fd6"), "il se souvient de vos discussions et de ce que tu fais (pêche, ventes, prêt...).") +
-+        row(chip("sauvegarde", "#c0392b"), "l'amitié gagnée n'est gardée que si tu sauvegardes ta partie.");
++        row(chip("initiative", "#5b7fd6"), living::L("un habitant IA vient parfois te parler de lui-même.", "an AI villager sometimes comes to talk to you.")) +
++        row(chip("cadeau", "#5b7fd6"), living::L("s'il te promet un cadeau, il arrive par la poste quelques minutes plus tard.", "if they promise a gift, it arrives by mail a few minutes later.")) +
++        row(chip("lettre", "#5b7fd6"), living::L("un habitant qui te connaît bien t'écrit parfois spontanément.", "a villager who knows you well sometimes writes to you.")) +
++        row(chip("mémoire", "#5b7fd6"), living::L("il se souvient de vos discussions et de ce que tu fais (pêche, ventes, prêt...).", "they remember your chats and what you do (fishing, sales, loan...).")) +
++        row(chip("sauvegarde", "#c0392b"), living::L("l'amitié gagnée n'est gardée que si tu sauvegardes ta partie.", "friendship gained is only kept if you save your game."));
 +    if (!guide) {
-+        return card("Amitié avec toi", amitie) + card("Liens entre habitants", relations) + card("Symboles", effets);
++        return card(living::L("Amitié avec toi", "Friendship with you"), amitie) + card(living::L("Liens entre habitants", "Bonds between villagers"), relations) + card(living::L("Symboles", "Symbols"), effets);
 +    }
 +    const std::string intro =
-+        "<div style=\"font-size: 1.7em; font-weight: bold; color: " + std::string(kTitle) + ";\">Guide du village</div>" +
-+        para("Tout ce que les habitants IA savent faire, et comment en profiter.", "margin-top: 4dp;");
-+    return card("", intro) + card("Le ton selon l'amitié", ton) +
-+           card("Les raccourcis selon l'amitié", raccourcis) + card("L'amour", amour) + card("Humeurs", humeurs) +
-+           card("Rumeurs", rumeurs) + card("Le monde autour d'eux", monde) + card("Petites quêtes", quetes) + card("Réconciliation", reconciliation) + card("Journal intime", para("Chaque habitant IA écrit une page de journal par jour de jeu : ce qu'il a vécu, "
++        "<div style=\"font-size: 1.7em; font-weight: bold; color: " + std::string(kTitle) + living::L(";\">Guide du village</div>", ";\">Village guide</div>") +
++        para(living::L("Tout ce que les habitants IA savent faire, et comment en profiter.", "Everything AI villagers can do, and how to enjoy it."), "margin-top: 4dp;");
++    return card("", intro) + card(living::L("Le ton selon l'amitié", "Tone by friendship"), ton) +
++           card(living::L("Les raccourcis selon l'amitié", "Shortcuts by friendship"), raccourcis) + card(living::L("L'amour", "Love"), amour) + card(living::L("Humeurs", "Moods"), humeurs) +
++           card(living::L("Rumeurs", "Rumors"), rumeurs) + card(living::L("Le monde autour d'eux", "The world around them"), monde) + card(living::L("Petites quêtes", "Small errands"), quetes) + card(living::L("Réconciliation", "Making up"), reconciliation) + card(living::L("Journal intime", "Diary"), para(living::L("Chaque habitant IA écrit une page de journal par jour de jeu : ce qu'il a vécu, "
 +                                                       "ce qu'il pense vraiment de toi et de ses voisins, ses petits secrets. Les 7 "
-+                                                       "dernières pages sont sur sa page du Livre.")) + card("Album de souvenirs", para("Chaque jour de jeu, le Livre garde la phrase la plus marquante que tu as "
++                                                       "dernières pages sont sur sa page du Livre.", "Each AI villager writes one diary page per game day: what they did, what they really think of you and their neighbors, their little secrets. The last 7 pages are on their page of the Book."))) + card(living::L("Album de souvenirs", "Memory album"), para(living::L("Chaque jour de jeu, le Livre garde la phrase la plus marquante que tu as "
 +                                                       "échangée avec un habitant (la tienne ou la sienne), avec une petite légende, comme une "
-+                                                       "photo. Elle se met à jour dans la journée, puis reste dans la page « Album ».")) + card("Visites", para("Une fois par jour de jeu (entre 8 h et 20 h), un habitant qui est ton ami (amitié 30 et plus) "
++                                                       "photo. Elle se met à jour dans la journée, puis reste dans la page « Album ».", "Every game day, the Book keeps the most memorable line you exchanged with a villager (yours or theirs), with a short caption, like a photo. It updates during the day, then stays on the \"Album\" page."))) + card(living::L("Visites", "Visits"), para(living::L("Une fois par jour de jeu (entre 8 h et 20 h), un habitant qui est ton ami (amitié 30 et plus) "
 +                                                       "peut venir t'attendre devant chez toi. Quand tu sors ou que tu passes par là, il vient te parler et "
-+                                                       "te dit pourquoi il est passé, puis il rentre chez lui un peu plus tard.")) + card("Les autres surprises", autres) +
-+           card("Commandes de la discussion", commandes) +
-+           card("Les chiffres", para("Les paliers d'amitié et de liens sont détaillés dans la page « Lexique »."));
++                                                       "te dit pourquoi il est passé, puis il rentre chez lui un peu plus tard.", "Once per game day (8 a.m. to 8 p.m.), a villager who is your friend (friendship 30 or more) may wait for you outside your house. When you come out or pass by, they come to talk and tell you why they came, then go home a little later."))) + card(living::L("Les autres surprises", "Other surprises"), autres) +
++           card(living::L("Commandes de la discussion", "Chat controls"), commandes) +
++           card(living::L("Les chiffres", "The numbers"), para(living::L("Les paliers d'amitié et de liens sont détaillés dans la page « Lexique ».", "Friendship and bond levels are detailed on the \"Glossary\" page.")));
 +}
 +
 +std::string summary_page(const nlohmann::json& book, const std::vector<living::VillagerView>& list,
 +                         const std::string& player) {
 +    std::string head = std::string("<div style=\"font-size: 1.7em; font-weight: bold; color: ") + kTitle + ";\">" +
-+                       "Livre de " + esc(str(book, "ile").empty() ? "ton village" : str(book, "ile")) + "</div>" +
-+                       para("Les souvenirs des habitants avec " + (player.empty() ? std::string("toi") : player) +
-+                                ", leurs humeurs et la chronique de leurs rencontres.",
++                       living::L("Livre de ", "Book of ") + esc(str(book, "ile").empty() ? living::L("ton village", "your village") : str(book, "ile")) + "</div>" +
++                       para(living::L("Les souvenirs des habitants avec ", "The villagers' memories with ") + (player.empty() ? std::string(living::L("toi", "you")) : player) +
++                                living::L(", leurs humeurs et la chronique de leurs rencontres.", ", their moods and the chronicle of their meetings."),
 +                            "margin-top: 4dp;");
 +    if (!str(book, "maj").empty()) {
-+        head += muted("Mis à jour le " + str(book, "maj"));
++        head += muted(living::L("Mis à jour le ", "Updated on ") + str(book, "maj"));
 +    }
 +    std::string out = card("", head);
 +    std::string table;
@@ -5679,37 +5868,37 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +        const std::string color = friendship_color(v.friendshipValue, v.knowsPlayer);
 +        table += "<div style=\"margin-bottom: 6dp;\"><span style=\"font-weight: bold; margin-right: 6dp;\">" + esc(v.name) + "</span>  " +
 +                 chip(v.friendship, color) + (v.isAi ? chip("IA", "#5b7fd6") : "") +
-+                 (v.knowsPlayer ? "<span style=\"font-size: 0.85em; opacity: 0.75;\">amitié " +
++                 (v.knowsPlayer ? living::L("<span style=\"font-size: 0.85em; opacity: 0.75;\">amitié ", "<span style=\"font-size: 0.85em; opacity: 0.75;\">friendship ") +
 +                                      std::to_string(living::friendship_display(v.friendshipValue)) + " / 100</span>"
 +                                : "") +
 +                 gauge(v.knowsPlayer ? (living::friendship_display(v.friendshipValue) + 100) / 2 : 0, color) + "</div>";
 +    }
-+    out += card("Tes amitiés", table);
-+    out += card("Chronique du village", chronicle(book, "", 15));
++    out += card(living::L("Tes amitiés", "Your friendships"), table);
++    out += card(living::L("Chronique du village", "Village chronicle"), chronicle(book, "", 15));
 +    return out;
 +}
 +
 +// Album de souvenirs : une « photo » par jour de jeu, la phrase marquante echangee avec un habitant.
 +std::string album_page(const nlohmann::json& book, const std::string& player) {
 +    std::string out = card("", "<div style=\"font-size: 1.7em; font-weight: bold; color: " + std::string(kTitle) +
-+                                   ";\">Album de souvenirs</div>" +
-+                                   para("Chaque jour, le village garde la phrase la plus marquante que tu as échangée "
-+                                        "avec un habitant, comme une photo collée dans un album.", "margin-top: 4dp;"));
++                                   living::L(";\">Album de souvenirs</div>", ";\">Memory album</div>") +
++                                   para(living::L("Chaque jour, le village garde la phrase la plus marquante que tu as échangée "
++                                        "avec un habitant, comme une photo collée dans un album.", "Every day, the village keeps the most memorable line you exchanged with a villager, like a photo in an album."), "margin-top: 4dp;"));
 +    const nlohmann::json* pages = nullptr;
 +    if (book.is_object() && book.contains("album") && book["album"].is_object() && book["album"].contains(player) &&
 +        book["album"][player].is_array() && !book["album"][player].empty()) {
 +        pages = &book["album"][player];
 +    }
 +    if (pages == nullptr) {
-+        return out + card("", para("L'album est encore vide. Discute un peu avec les habitants : la première photo "
-+                                   "arrive après quelques échanges dans la journée.") +
-+                                  muted("Elle est mise à jour au fil de la journée, puis gardée pour toujours."));
++        return out + card("", para(living::L("L'album est encore vide. Discute un peu avec les habitants : la première photo "
++                                   "arrive après quelques échanges dans la journée.", "The album is still empty. Chat a little with the villagers: the first photo arrives after a few exchanges in a day.")) +
++                                  muted(living::L("Elle est mise à jour au fil de la journée, puis gardée pour toujours.", "It updates through the day, then is kept forever.")));
 +    }
 +    int i = 0;
 +    for (const auto& p : *pages) {
 +        if (!p.is_object()) continue;
 +        const bool mine = str(p, "qui") == "joueur";
-+        const std::string who = mine ? "toi, à " + str(p, "habitant") : str(p, "habitant");
++        const std::string who = mine ? living::L("toi, à ", "you, to ") + str(p, "habitant") : str(p, "habitant");
 +        // Petit decalage alterne (pas de rotation : RmlUi n'affichait plus le texte de la bulle tournee).
 +        const char* side = (i++ % 2 == 0) ? "6dp 30dp 18dp 6dp" : "6dp 6dp 18dp 30dp";
 +        std::string photo =
@@ -5719,8 +5908,8 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +            "<div style=\"display: block; margin-bottom: 8dp;\">" + chip(str(p, "date"), "#b07a3a") +
 +            "<span style=\"opacity: 0.6; font-size: 0.85em;\">" + esc(str(p, "heure")) + "</span></div>"
 +            "<div style=\"display: block; background-color: " + std::string(mine ? "#e9f3ea" : "#f6ecd9") +
-+            "; border-radius: 6dp; padding: 10dp 14dp; color: " + kInk + ";\">« " +
-+            esc(str(p, "citation")) + " »</div>"
++            "; border-radius: 6dp; padding: 10dp 14dp; color: " + kInk + living::L(";\">« ", ";\">\"") +
++            esc(str(p, "citation")) + living::L(" »</div>", "\"</div>") +
 +            "<div style=\"display: block; text-align: right; margin-top: 6dp; font-weight: bold; color: " + kTitle +
 +            ";\">— " + esc(who) + "</div>";
 +        if (!str(p, "legende").empty()) {
@@ -5734,13 +5923,13 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +
 +// Rumeurs : d'ou elles viennent et comment elles se deforment de bouche a oreille.
 +std::string rumors_page(const nlohmann::json& book) {
-+    std::string intro = para("Les habitants se racontent des ragots quand ils se croisent. À chaque fois, la rumeur "
-+                             "change un peu : certains en rajoutent, d'autres n'y croient pas.");
-+    std::string out = card("Rumeurs du village", intro);
++    std::string intro = para(living::L("Les habitants se racontent des ragots quand ils se croisent. À chaque fois, la rumeur "
++                             "change un peu : certains en rajoutent, d'autres n'y croient pas.", "Villagers share gossip when they meet. Each time, the rumor changes a little: some exaggerate, others don't believe it."));
++    std::string out = card(living::L("Rumeurs du village", "Village rumors"), intro);
 +    if (!book.is_object() || !book.contains("rumeurs") || !book["rumeurs"].is_array() || book["rumeurs"].empty()) {
-+        return out + card("", para("Aucune rumeur pour l'instant. Elles naissent de ce que tu fais, de ce que tu "
-+                                   "confies aux habitants et de leurs rencontres.") +
-+                                  muted("Option « Rumeurs entre habitants » dans l'onglet Mods."));
++        return out + card("", para(living::L("Aucune rumeur pour l'instant. Elles naissent de ce que tu fais, de ce que tu "
++                                   "confies aux habitants et de leurs rencontres.", "No rumors yet. They come from what you do, what you tell villagers and their meetings.")) +
++                                  muted(living::L("Option « Rumeurs entre habitants » dans l'onglet Mods.", "\"Rumors between villagers\" option in the Mods tab.")));
 +    }
 +    const auto& list = book["rumeurs"];
 +    for (auto it = list.rbegin(); it != list.rend(); ++it) {
@@ -5753,7 +5942,7 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +        else if (origine == "rencontre") tag = chip("née d'une rencontre", "#8a5bb5");
 +        else tag = chip("on-dit", "#9a8f80");
 +        std::string body = "<div style=\"margin-bottom: 6dp;\">" + tag + "</div>" +
-+                           para("« " + str(r, "texte") + " »", "");
++                           para(living::L("« ", "\"") + str(r, "texte") + living::L(" »", "\""), "");
 +        if (r.contains("connue_par") && r["connue_par"].is_array()) {
 +            std::string who;
 +            for (const auto& c : r["connue_par"]) {
@@ -5763,18 +5952,18 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +                                   esc(str(c, "habitant")) + "</span> " +
 +                                   chip(croit ? "y croit" : "n'y croit pas", croit ? "#4f9a6a" : "#b55b5b");
 +                const std::string de = str(c, "de");
-+                if (!de.empty()) line += "<span style=\"opacity: 0.75;\">tenu de " + esc(de) + "</span>";
++                if (!de.empty()) line += living::L("<span style=\"opacity: 0.75;\">tenu de ", "<span style=\"opacity: 0.75;\">heard from ") + esc(de) + "</span>";
 +                line += "</div>";
 +                const std::string version = str(c, "version");
 +                if (!version.empty() && version != str(r, "texte")) {
-+                    line += "<div style=\"margin-left: 12dp; font-size: 0.9em;\">sa version : « " + esc(version) +
-+                            " »</div>";
++                    line += living::L("<div style=\"margin-left: 12dp; font-size: 0.9em;\">sa version : « ", "<div style=\"margin-left: 12dp; font-size: 0.9em;\">their version: \"") + esc(version) +
++                            living::L(" »</div>", "\"</div>");
 +                }
 +                who += line;
 +            }
 +            if (!who.empty()) body += "<div style=\"margin-top: 6dp;\">" + who + "</div>";
 +        }
-+        if (!str(r, "nee").empty()) body += muted("Née le " + str(r, "nee"));
++        if (!str(r, "nee").empty()) body += muted(living::L("Née le ", "Started on ") + str(r, "nee"));
 +        out += card("", body);
 +    }
 +    return out;
@@ -5784,13 +5973,13 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +// Valeur d'une ligne de liste (Relations, Livre) : palier + amitie exacte + amour, en couleur.
 +// Texte de la bulle de la liste des habitants : palier (+ etat amoureux). Le chiffre est a cote (list_number).
 +std::string list_value(const living::VillagerView& v, const nlohmann::json& book, const std::string& player) {
-+    std::string out = v.friendship;
++    std::string out = living::show(v.friendship);
 +    const std::string st = love_state(book, player, v.name);
-+    if (st == "beguin") out += " · béguin";
-+    else if (st == "declare") out += " · déclaré";
-+    else if (st == "couple") out += " · en couple";
-+    else if (st == "demande") out += " · demande";
-+    else if (st == "maries") out += " · marié";
++    if (st == "beguin") out += living::L(" · béguin", " · crush");
++    else if (st == "declare") out += living::L(" · déclaré", " · confessed");
++    else if (st == "couple") out += living::L(" · en couple", " · couple");
++    else if (st == "demande") out += living::L(" · demande", " · proposal");
++    else if (st == "maries") out += living::L(" · marié", " · married");
 +    return out;
 +}
 +
@@ -5856,6 +6045,14 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +            }
 +        });
 +
++        left.register_control(
++            left.add_child<DropdownButton>(bind_dropdown(current.mods.livingLanguage, {
++                .key = localization::get("mods.living_language"),
++                .options = { { "Français" }, { "English" } },
++                .getValue = [&current] { return living::english() ? 1 : 0; },
++                .isModified = [&current] { return current.mods.livingLanguage.modified(); },
++            })),
++            right, [](Pane& pane) { pane.add_text(localization::get("mods.living_language_help")); });
 +        add_bool(left, right, current.mods.livingRumors, localization::get("mods.living_rumors"),
 +                 [](Pane& pane) { pane.add_text(localization::get("mods.living_rumors_help")); });
 +        add_bool(left, right, current.mods.livingMood, localization::get("mods.living_mood"),
@@ -5873,7 +6070,7 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +            { localization::get("mods.living_attraction.boys") },
 +            { localization::get("mods.living_attraction.both") },
 +        };
-+        if (!attractionKnown) attractionOptions.push_back({ "charge d'abord ta partie" });
++        if (!attractionKnown) attractionOptions.push_back({ living::L("charge d'abord ta partie", "load your save first") });
 +        left.register_control(
 +            left.add_child<DropdownButton>(bind_dropdown(current.mods.livingAttraction, {
 +                .key = localization::get("mods.living_attraction"),
@@ -5896,22 +6093,22 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +        // Ton anniversaire : lu et ecrit directement dans ta sauvegarde (celui que le jeu te demande
 +        // d'habitude en discussion), pour que les habitants le connaissent.
 +        {
-+            std::vector<DropdownButton::Option> days{ { "non renseigné" } };
++            std::vector<DropdownButton::Option> days{ { living::L("non renseigné", "not set") } };
 +            for (int d = 1; d <= 31; ++d) days.push_back({ std::to_string(d) });
-+            std::vector<DropdownButton::Option> months{ { "non renseigné" } };
++            std::vector<DropdownButton::Option> months{ { living::L("non renseigné", "not set") } };
 +            for (const char* m : { "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
 +                                   "septembre", "octobre", "novembre", "décembre" }) {
-+                months.push_back({ m });
++                months.push_back({ living::show(m) });
 +            }
 +            const auto help = [](Pane& pane) {
-+                pane.add_text("Ta date d'anniversaire, enregistrée dans ta partie (comme quand un habitant te la "
++                pane.add_text(living::L("Ta date d'anniversaire, enregistrée dans ta partie (comme quand un habitant te la "
 +                              "demande). Les habitants te le souhaitent ce jour-là, et ceux qui sont tes amis "
-+                              "t'envoient un cadeau. Pense à sauvegarder ta partie pour la garder.");
-+                if (!pc_living_in_game()) pane.add_text("Charge d'abord une partie pour la régler.");
++                              "t'envoient un cadeau. Pense à sauvegarder ta partie pour la garder.", "Your birthday, stored in your save (as when a villager asks you). Villagers wish you a happy birthday that day, and your friends send a gift. Remember to save your game to keep it."));
++                if (!pc_living_in_game()) pane.add_text(living::L("Charge d'abord une partie pour la régler.", "Load a save first to set it."));
 +            };
 +            left.register_control(
 +                left.add_child<DropdownButton>(DropdownButton::Props{
-+                    .key = "Ton anniversaire : jour",
++                    .key = living::L("Ton anniversaire : jour", "Your birthday: day"),
 +                    .options = days,
 +                    .getValue = [] { int m = 0, d = 0; pc_living_get_player_birthday(&m, &d); return d; },
 +                    .setValue = [](int d) { int m = 0, old = 0; pc_living_get_player_birthday(&m, &old); pc_living_set_player_birthday(m, d); },
@@ -5920,7 +6117,7 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +                right, help);
 +            left.register_control(
 +                left.add_child<DropdownButton>(DropdownButton::Props{
-+                    .key = "Ton anniversaire : mois",
++                    .key = living::L("Ton anniversaire : mois", "Your birthday: month"),
 +                    .options = months,
 +                    .getValue = [] { int m = 0, d = 0; pc_living_get_player_birthday(&m, &d); return m; },
 +                    .setValue = [](int m) { int old = 0, d = 0; pc_living_get_player_birthday(&old, &d); pc_living_set_player_birthday(m, d); },
@@ -5958,7 +6155,7 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +        for (const auto& v : list) {
 +            const Rml::String value = book::list_number(v);
 +            auto& button = left.add_select_button({
-+                .key = v.name + (v.isAi ? " (IA)" : ""),
++                .key = v.name + (v.isAi ? living::L(" (IA)", " (AI)") : ""),
 +                .getValue = [value] { return value; },
 +            });
 +            book::color_value(button, book::friendship_color(v.friendshipValue, v.knowsPlayer),
@@ -5974,7 +6171,7 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +    });
 +
 +    /* Livre du village : resume des conversations par habitant, legende des relations, chronique. */
-+    add_tab("Livre", [this](Rml::Element* content) {
++    add_tab(living::L("Livre", "Book"), [this](Rml::Element* content) {
 +        auto& left = add_child<Pane>(content, Pane::Type::Controlled);
 +        auto& right = add_child<Pane>(content, Pane::Type::Uncontrolled);
 +        const auto list = living::villagers();
@@ -5989,26 +6186,26 @@ index 0000000000000000000000000000000000000000..7d3db4e8757d2860f777e87f08340513
 +        auto shared = std::make_shared<nlohmann::json>(std::move(bookData));
 +        const std::string player = living::player_name();
 +
-+        left.add_section("Le livre");
-+        left.register_control(left.add_select_button({ .key = "Sommaire", .getValue = [] { return Rml::String(); } }),
++        left.add_section(living::L("Le livre", "The book"));
++        left.register_control(left.add_select_button({ .key = living::L("Sommaire", "Overview"), .getValue = [] { return Rml::String(); } }),
 +                              right, [shared, list, player](Pane& pane) {
 +                                  book::show(pane, book::blocks(book::summary_page(*shared, list, player)));
 +                              });
-+        left.register_control(left.add_select_button({ .key = "Guide", .getValue = [] { return Rml::String(); } }),
++        left.register_control(left.add_select_button({ .key = living::L("Guide", "Guide"), .getValue = [] { return Rml::String(); } }),
 +                              right, [](Pane& pane) { book::show(pane, book::blocks(book::legend_page(true))); });
-+        left.register_control(left.add_select_button({ .key = "Lexique", .getValue = [] { return Rml::String(); } }),
++        left.register_control(left.add_select_button({ .key = living::L("Lexique", "Glossary"), .getValue = [] { return Rml::String(); } }),
 +                              right, [](Pane& pane) { book::show(pane, book::blocks(book::legend_page())); });
-+        left.register_control(left.add_select_button({ .key = "Album", .getValue = [] { return Rml::String(); } }),
++        left.register_control(left.add_select_button({ .key = living::L("Album", "Album"), .getValue = [] { return Rml::String(); } }),
 +                              right, [shared, player](Pane& pane) {
 +                                  book::show(pane, book::blocks(book::album_page(*shared, player)));
 +                              });
-+        left.register_control(left.add_select_button({ .key = "Rumeurs", .getValue = [] { return Rml::String(); } }),
++        left.register_control(left.add_select_button({ .key = living::L("Rumeurs", "Rumors"), .getValue = [] { return Rml::String(); } }),
 +                              right, [shared](Pane& pane) { book::show(pane, book::blocks(book::rumors_page(*shared))); });
-+        left.add_section("Les habitants");
++        left.add_section(living::L("Les habitants", "The villagers"));
 +        for (const auto& v : list) {
 +            const Rml::String value = book::list_number(v);
 +            auto& button = left.add_select_button({
-+                .key = v.name + (v.isAi ? " (IA)" : ""),
++                .key = v.name + (v.isAi ? living::L(" (IA)", " (AI)") : ""),
 +                .getValue = [value] { return value; },
 +            });
 +            book::color_value(button, book::friendship_color(v.friendshipValue, v.knowsPlayer),

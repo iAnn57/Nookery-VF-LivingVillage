@@ -93,6 +93,40 @@ def migrer_anciens_fichiers(premier):
                 pass
 
 
+# ---------------------------------------------------------------------------------------------
+# Langue (menu Mods > « Langue des habitants », ligne "langue = fr|en" d'options.txt). Les consignes a
+# l'IA restent en francais (une seule version a entretenir) : en anglais, on lui demande d'ecrire en
+# anglais tout ce que le joueur lira. Les mots echanges avec le jeu (etiquettes, humeurs, objets,
+# caracteres) restent en francais dans tous les cas ; le jeu les traduit a l'affichage.
+# T("francais", "anglais") : textes fixes ecrits par le cerveau.
+# ---------------------------------------------------------------------------------------------
+LANGUE_LUE = [0.0, "fr"]
+
+
+def langue():
+    if time.time() - LANGUE_LUE[0] > 1:
+        LANGUE_LUE[1] = "en" if lire_cles_valeurs(OPTIONS).get("langue", "fr") == "en" else "fr"
+        LANGUE_LUE[0] = time.time()
+    return LANGUE_LUE[1]
+
+
+def anglais():
+    return langue() == "en"
+
+
+def T(fr, en):
+    return en if anglais() else fr
+
+
+CONSIGNE_ANGLAIS = """
+
+LANGUAGE - THIS RULE OVERRIDES EVERYTHING ABOVE: the player reads ENGLISH. The instructions, the character sheet and some memories are in French, but every sentence you write (lines, letters, diary, summaries, rumors, reasons, captions) must be in natural, casual, correct English, like the American version of Animal Crossing. Never leave French words in it, and translate anything you quote from a French memory.
+- Keep every technical element EXACTLY as given, in French: tags such as {amitie:N}, {lien:Nom:N}, {humeur:MOT:...}, {cadeau:OBJET}, {quete:OBJET}, {rumeur:...}, {couple:oui}, {mariage:non}, {croit:oui}, {joueur}, {tic}; the words MOT and OBJET chosen from their lists; emotion labels such as [joie]; JSON keys. Only the free text inside {rumeur:...} and the reason in {humeur:MOT:...} are in English.
+- Use a tag only where the instructions explicitly ask for one. Summaries, JSON values, captions, diary pages and letters are plain sentences without any tag or catchphrase list.
+- Names in English: clochettes = Bells, Keke Laglisse = K.K. Slider, Porcelette = Joan, Noel = Toy Day, Resetti = Mr. Resetti, chipie = peppy, sportif = jock, grincheux = cranky.
+- English punctuation: no space before ! or ?."""
+RAPPEL_ANGLAIS = "\n\n(Remember: write in English. Tags, [emotion] labels and JSON keys: exactly as given, and only where asked.)"
+
 # Fiche par defaut quand personnalite-<nom>.txt n'existe pas encore.
 FICHES_TYPES = {
     "normale": "douce, polie, attentionnee, un peu reveuse",
@@ -242,8 +276,15 @@ MOTS_AU_REVOIR = re.compile(
     r"filer|te laisser)|file|y vais))\b", re.IGNORECASE)
 
 
+AU_REVOIR_ANGLAIS = re.compile(
+    r"\b(good ?-?bye|bye|farewell|take care|so long|good ?night|(see|catch|talk to) (you|ya)( all)? "
+    r"(later|soon|tomorrow|around|next time)|have a (good|nice|great|lovely) (day|evening|night|afternoon|one)|"
+    r"(have to|got to|gotta|must|should) (go|leave|run|get going)(?= now|[ ]*([.!,]|$)))|^\s*(see (you|ya)|later)[ .!]*$",
+    re.IGNORECASE)
+
+
 def dit_au_revoir(texte):
-    return bool(MOTS_AU_REVOIR.search(texte or ""))
+    return bool(MOTS_AU_REVOIR.search(texte or "") or (anglais() and AU_REVOIR_ANGLAIS.search(texte or "")))
 
 
 def cloturer(mem, habitant, joueur):
@@ -309,6 +350,8 @@ def construire_prompt(cfg, ctx, mem, question=None, habitant=None):
     ragots = ragots[-8:]
     # Ce qui s'est passe recemment entre cet habitant et ses voisins (rencontres hors de la vue du joueur).
     vecu = [r for r in mem.get("rencontres", []) if habitant in (r.get("a"), r.get("b"))][-4:]
+    exemple = T("\"[joie] Coucou, {joueur} ! | [inquiete] Tu as l'air fatigue, {tic}...\"",
+                "\"[joie] Hey there, {joueur}! | [inquiete] You look tired, {tic}...\"")
     systeme = f"""Tu es {habitant}, un habitant du village dans le jeu video Animal Crossing (GameCube).
 Tu parles au joueur dans une bulle de dialogue du jeu.
 
@@ -329,13 +372,13 @@ Ce que tu ne peux pas faire (le jeu ne le permet pas encore) :
 - N'invente pas ce que le joueur a fait ou porte : tu ne le vois pas, demande-lui.
 
 Regles d'ecriture (tres important) :
-- Francais naturel et familier, tutoiement, comme dans la VF du jeu.
+- {T("Francais naturel et familier, tutoiement, comme dans la VF du jeu.", "Anglais naturel et familier, comme dans la version americaine du jeu.")}
 - Orthographe et grammaire impeccables : relis chaque mot (accords, conjugaisons, pas de faute de frappe).
 - En general 2 ou 3 bulles (1 seule si c est juste "oui" ou "salut"), de 1 ou 2 phrases courtes chacune (90 caracteres maximum par bulle), separees par " | ".
-- Ecris {{joueur}} a la place du nom du joueur, et pas a chaque fois. Ton tic de langage : ecris ", {{tic}} !" ou ", {{tic}}." a la fin d'une phrase, seulement une reponse sur trois environ.
+- Ecris {{joueur}} a la place du nom du joueur, et pas a chaque fois. Ton tic de langage : ecris {T('", {tic} !"', '", {tic}!"')} ou ", {{tic}}." a la fin d'une phrase, seulement une reponse sur trois environ.
 - Commence chaque bulle par une etiquette d'emotion qui donne l'expression de ton visage, parmi :
   {" ".join("[" + e + "]" for e in EMOTIONS)}
-  Exemple : "[joie] Coucou, {{joueur}} ! | [inquiete] Tu as l'air fatigue, {{tic}}..."
+  Exemple : {exemple}
   Choisis l'emotion qui correspond vraiment a ce que tu dis et ressens.
 - Pas d'emoji, pas de guillemets, pas de markdown, pas de didascalies. Uniquement ce que tu dis.
 - Le joueur peut te repondre : tu peux lui poser une question de temps en temps.
@@ -439,6 +482,9 @@ def reglage_reflexion(modele):
 
 def appeler_gemini(cle, modele, systeme, message, delai=6):
     config = {"temperature": 0.75, "maxOutputTokens": 400}
+    if anglais() and CONSIGNE_ANGLAIS not in systeme:
+        systeme = systeme.replace("en francais", "en anglais") + CONSIGNE_ANGLAIS
+        message += RAPPEL_ANGLAIS
     reflexion = reglage_reflexion(modele)
     if reflexion:
         config["thinkingConfig"] = reflexion
@@ -496,7 +542,11 @@ def normaliser_humeur(mot):
             return h
     for mot_cle, h in (("colere", "en colère"), ("fach", "en colère"), ("heureu", "joyeux"), ("enthousias", "ravi"),
                        ("triste", "triste"), ("las", "fatigué"), ("ennu", "agacé"), ("vex", "vexé"), ("blesse", "vexé"), ("joye", "joyeux"), ("agac", "agacé"),
-                       ("fatig", "fatigué"), ("pensi", "pensif"), ("conten", "content"), ("ravi", "ravi")):
+                       ("fatig", "fatigué"), ("pensi", "pensif"), ("conten", "content"), ("ravi", "ravi"),
+                       # mots anglais (si l'IA traduit le mot malgre la consigne)
+                       ("angry", "en colère"), ("mad", "en colère"), ("delight", "ravi"), ("thrill", "ravi"), ("cheer", "joyeux"),
+                       ("happy", "content"), ("sad", "triste"), ("tired", "fatigué"), ("annoy", "agacé"), ("hurt", "vexé"),
+                       ("upset", "vexé"), ("thought", "pensif")):
         if mot_cle in simple:
             return h
     return None
@@ -510,11 +560,11 @@ def humeur_de(mem, habitant):
         poids = HUMEURS_DU_JOUR.get(perso_jeu(habitant), HUMEURS_DU_JOUR["normale"])
         rnd = random.Random(f"{jour}-{habitant}")
         base = rnd.choices(list(poids), weights=list(poids.values()))[0]
-        h = {"jour": jour, "base": base, "humeur": base, "raison": "humeur du jour", "depuis": time.time()}
+        h = {"jour": jour, "base": base, "humeur": base, "raison": T("humeur du jour", "mood of the day"), "depuis": time.time()}
         mem["humeurs"][habitant] = h
         sauver_memoire(mem)
     elif h["humeur"] != h["base"] and time.time() - h.get("depuis", 0) > RETOUR_HUMEUR:
-        h.update({"humeur": h["base"], "raison": "humeur du jour", "depuis": time.time()})
+        h.update({"humeur": h["base"], "raison": T("humeur du jour", "mood of the day"), "depuis": time.time()})
         sauver_memoire(mem)
     return h
 
@@ -538,7 +588,7 @@ def changer_humeur(mem, habitant, humeur, raison, faible=False):
     if faible and fort:
         if humeur in POSITIVES and h["humeur"] in NEGATIVES:
             # Un bon moment console un peu, sans effacer le chagrin.
-            h.update({"humeur": "pensif", "raison": (h["raison"] + ", un peu consolé par " + raison)[:120],
+            h.update({"humeur": "pensif", "raison": (h["raison"] + T(", un peu consolé par ", ", a little comforted by ") + raison)[:120],
                       "depuis": time.time()})
             sauver_memoire(mem)
             log(f"Humeur de {habitant} : pensif (un peu consolé : {raison})")
@@ -599,6 +649,11 @@ def normaliser_objet(nom):
     for o in OBJETS_CADEAU:
         if o in n:
             return o
+    for mot, o in (("coconut", "noix de coco"), ("apple", "pomme"), ("cherr", "cerise"), ("pear", "poire"),
+                   ("peach", "peche"), ("mushroom", "champignon"), ("furniture", "meuble"), ("cloth", "vetement"),
+                   ("shirt", "vetement"), ("carpet", "tapis"), ("rug", "tapis"), ("wallpaper", "papier peint")):
+        if mot in n:  # l'IA a traduit le mot malgre la consigne
+            return o
     return "bonbon"
 
 
@@ -621,6 +676,14 @@ def promettre_cadeau(mem, cfg, habitant, joueur, objet, promesse, question):
                     "promesse": promesse, "question": question})
     sauver_memoire(mem)
     log(f"{habitant} a promis un cadeau ({objet}) a {joueur} : envoi par la poste dans {minutes:g} min")
+
+
+def sans_appel_anglais(lettre):
+    """En anglais, le jeu ecrit "Dear <joueur>," : on retire une formule d'appel ecrite par l'IA."""
+    if not anglais():
+        return lettre
+    return re.sub(r"^((my )?dear(est)?|hi|hey|hello|hiya|howdy)\b[^|.!?,]{0,30}[,!]\s*\|?\s*", "", lettre,
+                  flags=re.IGNORECASE).strip(" |")
 
 
 def lettre_spontanee(cle, modeles, mem, cfg):
@@ -674,7 +737,7 @@ def lettre_spontanee(cle, modeles, mem, cfg):
         + (["Ce qu'il a fait recemment :"] + actions_recentes(mem, joueur, n=5))
         + ["Ecris le CORPS de la lettre : 120 caracteres maximum, 2 ou 3 phrases courtes. Parle d'un souvenir de "
            "vos conversations, d'une nouvelle de ta vie ou de ce qu'il a fait, a ta facon. Pas de formule d'appel "
-           f"(le jeu ecrit deja \"Coucou {joueur},\"), pas de signature, pas d'emoji, pas d'etiquette."])
+           f"(le jeu ecrit deja \"{T('Coucou', 'Dear')} {joueur},\"), pas de signature, pas d'emoji, pas d'etiquette."])
     texte, _ = appeler_avec_repli(cle, modeles, systeme, message)
     if not texte:
         return True
@@ -682,6 +745,7 @@ def lettre_spontanee(cle, modeles, mem, cfg):
     lettre = re.sub(r"[\[{][^\]}]*[\]}]", "", lettre).strip(" |")
     lettre = re.sub(r"^(coucou|salut|bonjour|bonsoir|hello|cher|chere|ch[eè]re?|mon cher|ma chere)\b[^|.!?,]{0,30}[,!]\s*\|?\s*",
                     "", lettre, flags=re.IGNORECASE).strip(" |")
+    lettre = sans_appel_anglais(lettre)
     lettre = lettre[:1].upper() + lettre[1:]
     tmp = fichier("cadeau", habitant) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -717,7 +781,7 @@ def envoyer_cadeaux(cle, modeles, mem):
         message = "\n".join(debut + [
             "Ecris le CORPS de la lettre : 120 caracteres maximum, 2 ou 3 phrases courtes separees par |, "
             "chaleureux, en rapport avec votre conversation. Pas de formule d'appel (le jeu ecrit deja "
-            f"\"Coucou {joueur},\"), pas de signature, pas d'emoji, pas d'etiquette entre accolades ou crochets.",
+            f"\"{T('Coucou', 'Dear')} {joueur},\"), pas de signature, pas d'emoji, pas d'etiquette entre accolades ou crochets.",
         ])
         texte, _ = appeler_avec_repli(cle, modeles, systeme, message)
         if not texte:
@@ -727,6 +791,7 @@ def envoyer_cadeaux(cle, modeles, mem):
         # Le jeu ecrit deja "Coucou <joueur>," en tete : on retire une formule d'appel ecrite par l'IA.
         lettre = re.sub(r"^(coucou|salut|bonjour|bonsoir|hello|cher|chere|ch[eè]re?|mon cher|ma chere)\b[^|.!?,]{0,30}[,!]\s*\|?\s*",
                         "", lettre, flags=re.IGNORECASE).strip(" |")
+        lettre = sans_appel_anglais(lettre)
         lettre = lettre[:1].upper() + lettre[1:]
         if len(lettre) > 180:
             lettre = lettre[:180].rsplit(" ", 1)[0] + "..."
@@ -742,6 +807,18 @@ def envoyer_cadeaux(cle, modeles, mem):
 
 
 ACTIONS = os.path.join(ICI, "actions.txt")  # ecrit par le jeu : "joueur|HH:MM|ce qu'il a fait"
+
+
+def action_anglaise(texte):
+    """Action qui devient une rumeur, telle que le jeu l'ecrit (en francais), traduite pour le Livre."""
+    t = texte.replace(" et ", " and ")
+    for motif, en in ((r"^a vendu (.*) pour (\d+) clochettes$", r"sold \1 for \2 Bells"),
+                      (r"^a offert (.*) à (.*)$", r"gave \1 to \2"),
+                      (r"^a fait don au musée de : (.*)$", r"donated \1 to the museum"),
+                      (r"^a fini de rembourser.*$", "finished paying off the loan to Tom Nook!")):
+        if re.match(motif, t):
+            return re.sub(motif, en, t)
+    return texte
 
 
 def lire_actions(mem):
@@ -770,11 +847,11 @@ def lire_actions(mem):
             if temoins:
                 temoin = random.choice(temoins)
                 if not re.search(r"\b" + re.escape(temoin) + r"\b", texte):
-                    nouvelle_rumeur(mem, f"{joueur} {texte}", temoin, "ses propres yeux", "action")
+                    nouvelle_rumeur(mem, T(f"{joueur} {texte}", f"{joueur} {action_anglaise(texte)}"), temoin, T("ses propres yeux", "their own eyes"), "action")
         # Un habitant concerne (cadeau offert, recu) : sa prochaine ouverture en tiendra compte.
         for h in habitants(lire_cles_valeurs(CONFIG)):
             if texte.startswith("a offert ") and re.search(r"\b" + re.escape(h) + r"$", texte):
-                changer_humeur(mem, h, "ravi", f"{joueur} lui a offert un cadeau")
+                changer_humeur(mem, h, "ravi", T(f"{joueur} lui a offert un cadeau", f"{joueur} gave them a gift"))
             if re.search(r"\b" + re.escape(h) + r"\b", texte) and os.path.exists(fichier("replique", h)):
                 os.remove(fichier("replique", h))
     del actions[:-80]
@@ -807,10 +884,12 @@ def cadeaux_livres(mem):
         joueur = donnees.get("joueur", "")
         mem["repliques"].append({"date": datetime.datetime.now().isoformat(timespec="minutes"), "habitant": hab,
                                  "qui": "habitant", "joueur": joueur,
-                                 "texte": (f"(J'ai envoye une lettre a {{joueur}} : {donnees.get('lettre', '')})"
+                                 "texte": (T(f"(J'ai envoye une lettre a {{joueur}} : {donnees.get('lettre', '')})",
+                                             f"(I sent {{joueur}} a letter: {donnees.get('lettre', '')})")
                                            if donnees.get("objet") == "aucun" else
-                                           f"(J'ai envoye a {{joueur}} par la poste le cadeau promis ({donnees.get('objet', '')}) "
-                                           f"avec une lettre : {donnees.get('lettre', '')})")})
+                                           T(f"(J'ai envoye a {{joueur}} par la poste le cadeau promis ({donnees.get('objet', '')}) "
+                                           f"avec une lettre : {donnees.get('lettre', '')})",
+                                             f"(I mailed {{joueur}} the gift I promised, with a letter: {donnees.get('lettre', '')})"))})
         sauver_memoire(mem)
         log(f"Cadeau de {hab} recu par {joueur} (boite aux lettres)")
 
@@ -830,6 +909,9 @@ def appeler_avec_repli(cle, modeles, systeme, message):
         try:
             texte = appeler_gemini(cle, modele, systeme, message, delai=8)
             if texte and texte.strip():
+                if anglais():  # hors dialogue, le jeu ne remplace pas {joueur} et n'attend pas d'etiquette d'humeur
+                    texte = texte.replace("{joueur}", lire_cles_valeurs(CONTEXTE).get("joueur", "") or "the player")
+                    texte = re.sub(r"\{humeur:[^:}]*:([^}]*)\}", r"\1", texte)
                 return texte.strip(), modele
         except Exception as e:  # reseau, surcharge...
             log(f"{modele} n'a pas repondu pour une rencontre : {e}")
@@ -924,26 +1006,26 @@ def rencontre(cle, modeles, cfg, mem):
         version = " ".join(m_rum.group(1).split())[:200]
         if transmise and version:
             transmise["connue_par"][a_qui] = {"version": version, "de": de_qui,
-                                             "croit": not (m_croit and m_croit.group(1).lower() == "non"),
+                                             "croit": not (m_croit and m_croit.group(1).lower() in ("non", "no")),
                                              "quand": maintenant.isoformat(timespec="minutes")}
             sauver_memoire(mem)
             log(f"Rumeur : {de_qui} -> {a_qui} : {version}")
         elif version:
-            r = nouvelle_rumeur(mem, version, a, "ce qu'il a vecu", "rencontre")
+            r = nouvelle_rumeur(mem, version, a, T("ce qu'il a vecu", "their own experience"), "rencontre")
             if r:
-                r["connue_par"][b] = {"version": version, "de": "ce qu'il a vecu", "croit": True,
+                r["connue_par"][b] = {"version": version, "de": T("ce qu'il a vecu", "their own experience"), "croit": True,
                                       "quand": maintenant.isoformat(timespec="minutes")}
     m_couple = COUPLE_TAG.search(texte)
-    if (m_couple and m_couple.group(1).lower() == "oui" and option("amour") and option("amour_pousse")
+    if (m_couple and m_couple.group(1).lower() in ("oui", "yes") and option("amour") and option("amour_pousse")
             and peuvent_s_aimer(ctx, a, b) and not couple_village_de(mem, a) and not couple_village_de(mem, b)):
         mem.setdefault("couples_village", []).append([a, b])
         log(f"Amour : {a} et {b} sont en couple !")
-        changer_humeur(mem, a, "ravi", f"en couple avec {b}")
-        changer_humeur(mem, b, "ravi", f"en couple avec {a}")
+        changer_humeur(mem, a, "ravi", T(f"en couple avec {b}", f"in love with {b}"))
+        changer_humeur(mem, b, "ravi", T(f"en couple avec {a}", f"in love with {a}"))
         if option("rumeurs"):
-            r = nouvelle_rumeur(mem, f"{a} et {b} sont en couple !", a, "son coeur", "amour")
+            r = nouvelle_rumeur(mem, T(f"{a} et {b} sont en couple !", f"{a} and {b} are a couple!"), a, T("son coeur", "their heart"), "amour")
             if r:
-                r["connue_par"][b] = {"version": r["texte"], "de": "son coeur", "croit": True,
+                r["connue_par"][b] = {"version": r["texte"], "de": T("son coeur", "their heart"), "croit": True,
                                       "quand": maintenant.isoformat(timespec="minutes")}
         sauver_memoire(mem)
     m = re.search(r"\{\s*lien\s*:\s*([+-]?\d+)\s*\}", texte, re.IGNORECASE)
@@ -959,11 +1041,11 @@ def rencontre(cle, modeles, cfg, mem):
     ecrire_lien(a, b, points, True)
     log(f"Rencontre {a} / {b} ({modele}) : {resume} -> lien {points:+d}")
     if points >= 2:
-        changer_humeur(mem, a, "joyeux", f"un bon moment avec {b}", faible=True)
-        changer_humeur(mem, b, "joyeux", f"un bon moment avec {a}", faible=True)
+        changer_humeur(mem, a, "joyeux", T(f"un bon moment avec {b}", f"a nice time with {b}"), faible=True)
+        changer_humeur(mem, b, "joyeux", T(f"un bon moment avec {a}", f"a nice time with {a}"), faible=True)
     elif points <= -2:
-        changer_humeur(mem, a, "agacé", f"une dispute avec {b}", faible=True)
-        changer_humeur(mem, b, "agacé", f"une dispute avec {a}", faible=True)
+        changer_humeur(mem, a, "agacé", T(f"une dispute avec {b}", f"an argument with {b}"), faible=True)
+        changer_humeur(mem, b, "agacé", T(f"une dispute avec {a}", f"an argument with {a}"), faible=True)
     # Les repliques d'ouverture deja pretes ne connaissent pas cette scene : on les refait.
     for h in (a, b):
         if h in tous and os.path.exists(fichier("replique", h)):
@@ -1031,7 +1113,7 @@ def resumer(cle, modeles, mem, habitant, joueur):
         "humeur": str(donnees.get("humeur", ""))[:220],
         "sujets": [str(x)[:40] for x in donnees.get("sujets", [])][:5],
         "lignes": len(lignes),
-        "maj": datetime.datetime.now().strftime("%d/%m %Hh%M"),
+        "maj": datetime.datetime.now().strftime(T("%d/%m %Hh%M", "%m/%d %H:%M")),
     })
     sauver_memoire(mem)
     log(f"Livre : resume de {habitant} avec {joueur} mis a jour ({modele})")
@@ -1063,12 +1145,12 @@ def ecrire_livre(mem, cfg):
         for e in joueurs.values():
             if e.get("derniere"):
                 try:
-                    e["derniere"] = datetime.datetime.fromisoformat(e["derniere"]).strftime("%d/%m à %Hh%M")
+                    e["derniere"] = datetime.datetime.fromisoformat(e["derniere"]).strftime(T("%d/%m à %Hh%M", "%m/%d at %H:%M"))
                 except ValueError:
                     pass
     livre = {
         "ile": ile,
-        "maj": datetime.datetime.now().strftime("%d/%m à %Hh%M"),
+        "maj": datetime.datetime.now().strftime(T("%d/%m à %Hh%M", "%m/%d at %H:%M")),
         "ia": habitants(cfg),
         "anniversaires": {h: date_texte(*anniversaire_habitant(h)) for h in habitants(cfg)},
         "quetes": {j: {h: {"objet": q.get("objet", ""), "code": q.get("code", 0), "etat": q.get("etat", "")}
@@ -1085,12 +1167,12 @@ def ecrire_livre(mem, cfg):
                   if option("amour") else {}),
         "couples": mem.get("couples_village", []) if option("amour") and option("amour_pousse") else [],
         "rumeurs": ([{"texte": r["texte"], "origine": r.get("origine", ""),
-                      "nee": datetime.datetime.fromisoformat(r["nee"]).strftime("%d/%m %Hh%M") if r.get("nee") else "",
+                      "nee": datetime.datetime.fromisoformat(r["nee"]).strftime(T("%d/%m %Hh%M", "%m/%d %H:%M")) if r.get("nee") else "",
                       "connue_par": [{"habitant": h, "version": v.get("version", ""), "de": v.get("de", ""),
                                       "croit": v.get("croit", True)} for h, v in r.get("connue_par", {}).items()]}
                      for r in mem.get("rumeurs", [])[-15:]] if option("rumeurs") else []),
         "rencontres": [
-            {"date": datetime.datetime.fromisoformat(r["date"]).strftime("%d/%m %Hh%M") if r.get("date") else "",
+            {"date": datetime.datetime.fromisoformat(r["date"]).strftime(T("%d/%m %Hh%M", "%m/%d %H:%M")) if r.get("date") else "",
              "a": r.get("a"), "b": r.get("b"), "resume": r.get("resume"), "effet": r.get("effet", 0)}
             for r in mem.get("rencontres", [])[-40:]
         ],
@@ -1244,6 +1326,14 @@ def main():
                 time.sleep(1)
                 continue
             semer_liens(mem)
+            if mem.get("langue", "fr") != langue():
+                # Langue changee dans le menu Mods : les ouvertures deja pretes sont dans l'ancienne langue.
+                mem["langue"] = langue()
+                sauver_memoire(mem)
+                for habitant in tous:
+                    if os.path.exists(fichier("replique", habitant)):
+                        os.remove(fichier("replique", habitant))
+                log(f"Langue des habitants : {T('francais', 'anglais')}")
             fait = False
             # D'abord les questions du joueur (et les repliques dites), pour tous les habitants.
             for habitant in tous:
@@ -1327,6 +1417,9 @@ MONDE = os.path.join(ICI, "monde.txt")
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
         "novembre", "décembre"]
 JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"]
+MOIS_ANGLAIS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                "November", "December"]
+JOURS_ANGLAIS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 FETES = {
     "nouvel_an": "le jour de l'An : tout le monde se souhaite une bonne annee",
     "kamakura": "un igloo (kamakura) a ete construit au village, quelqu'un y attend les visiteurs",
@@ -1429,7 +1522,13 @@ def jours_avant(monde, mois, jour):
     return 365
 
 
+def nom_jour(n):
+    return T(JOURS, JOURS_ANGLAIS)[n % 7]
+
+
 def date_texte(mois, jour):
+    if anglais():
+        return f"{MOIS_ANGLAIS[mois - 1]} {jour}"
     return f"{jour}{'er' if jour == 1 else ''} {MOIS[mois - 1]}"
 
 
@@ -1437,7 +1536,7 @@ def contexte_monde(ctx, habitant, joueur, monde=None):
     """Lignes de contexte : date du jeu, saison, fetes, anniversaires."""
     monde = monde or lire_monde()
     nom_saison, ambiance = saison_de(monde["mois"])[1:]
-    out = [f"Nous sommes le {JOURS[monde['jour_semaine'] % 7]} {date_texte(monde['mois'], monde['jour'])} "
+    out = [f"Nous sommes le {nom_jour(monde['jour_semaine'])} {date_texte(monde['mois'], monde['jour'])} "
            f"({nom_saison}) et il est {monde['heure']}h au village.",
            f"Meteo au village : {ctx.get('meteo', 'beau temps')}. Ambiance de saison : {ambiance}."]
     aujourd_hui = [FETES[f] for f in monde["fetes"] if not f.startswith("bientot_") and FETES.get(f)]
@@ -1527,6 +1626,15 @@ QUETES_OBJETS = [  # (code compris par le jeu, nom, mois possibles ou None)
     (4, "une orange", None), (5, "un champignon", {11}), (20, "un poisson", None), (21, "un insecte", set(range(3, 11))),
     (22, "un coquillage", None),
 ]
+QUETES_ANGLAIS = {"une pomme": "an apple", "des cerises": "some cherries", "une poire": "a pear", "une pêche": "a peach",
+                  "une orange": "an orange", "un champignon": "a mushroom", "un poisson": "a fish",
+                  "un insecte": "a bug", "un coquillage": "a shell"}
+
+
+def objet_anglais(nom):
+    return QUETES_ANGLAIS.get(nom, nom)
+
+
 QUETE_TAG = re.compile(r"\{quete:([^}]*)\}", re.IGNORECASE)
 QUETE_DUREE = 2 * 24 * 3600  # au bout de 2 jours sans l'objet, l'habitant laisse tomber
 
@@ -1544,6 +1652,8 @@ def trouver_objet(texte):
     for c, nom, _ in QUETES_OBJETS:
         mot = sans_accents(nom.split(" ", 1)[1]).rstrip("s")
         if mot in t:
+            return c, nom
+        if anglais() and re.search(r"\b" + {"some cherries": "cherr"}.get(objet_anglais(nom), objet_anglais(nom).split(" ", 1)[1]), t):
             return c, nom
     return None
 
@@ -1577,7 +1687,7 @@ def quete_donnee(mem, cfg, habitant):
     q.update({"etat": "faite", "depuis": time.time(), "remercie": False})
     mem.setdefault("quetes_faites", {}).setdefault(joueur, {})
     mem["quetes_faites"][joueur][habitant] = mem["quetes_faites"][joueur].get(habitant, 0) + 1
-    changer_humeur(mem, habitant, "ravi", f"{joueur} lui a apporte {q['objet']}")
+    changer_humeur(mem, habitant, "ravi", T(f"{joueur} lui a apporte {q['objet']}", f"{joueur} brought {objet_anglais(q['objet'])}"))
     # Amitie : +5 (le jeu l'applique via ajout-amitie.txt). Fache : le service le ramene en positif (+5 au moins).
     a = amitie_de(lire_cles_valeurs(CONTEXTE), habitant)
     bonus = max(5, -a + 5) if a is not None and a < 0 else 5
@@ -1679,9 +1789,9 @@ def contexte_reconciliation(mem, ctx, habitant, joueur, question):
         del fache[habitant]
         out.append(f"Ton amitie avec {joueur} est enfin repassee en positif : tu lui PARDONNES. Dis-le-lui avec ton "
                    "caractere (soulagement, emotion, petite taquinerie), et tournez la page.")
-        changer_humeur(mem, habitant, "content", f"s'est reconcilie(e) avec {joueur}", faible=True)
+        changer_humeur(mem, habitant, "content", T(f"s'est reconcilie(e) avec {joueur}", f"made up with {joueur}"), faible=True)
         if option("rumeurs"):
-            nouvelle_rumeur(mem, f"{habitant} et {joueur} se sont reconcilies.", habitant, "lui-meme", "action")
+            nouvelle_rumeur(mem, T(f"{habitant} et {joueur} se sont reconcilies.", f"{habitant} and {joueur} made up."), habitant, T("lui-meme", "the villager in person"), "action")
         log(f"Reconciliation : {habitant} pardonne a {joueur}")
     return out
 
@@ -1765,7 +1875,7 @@ def ecrire_journal(cle, modeles, mem, cfg):
     texte = " ".join(re.sub(r"[\[{][^\]}]*[\]}]", "", texte).split()).strip()
     if len(texte) > 600:
         texte = texte[:600].rsplit(".", 1)[0] + "."
-    date = f"{JOURS[monde['jour_semaine'] % 7]} {date_texte(monde['mois'], monde['jour'])}"
+    date = f"{nom_jour(monde['jour_semaine'])} {date_texte(monde['mois'], monde['jour'])}"
     journaux.setdefault(habitant, []).append({"jour": jour, "date": date, "texte": texte,
                                               "humeur": hum["humeur"] if hum else ""})
     del journaux[habitant][:-JOURNAL_MAX]
@@ -1816,7 +1926,7 @@ def ecrire_album(cle, modeles, mem):
     message = (f"Voici les phrases echangees aujourd'hui entre {joueur} et les habitants :\n{liste}\n\n"
                "Choisis LA phrase la plus marquante de la journee (drole, touchante, surprenante ou importante pour "
                "leur amitie). Reponds : {\"n\": numero, \"extrait\": \"un extrait EXACT de cette phrase, une ou deux "
-               "phrases, 160 caracteres maximum\", \"legende\": \"une legende de photo en francais, 3e personne, "
+               "phrases, 160 caracteres maximum\", \"legende\": \"une legende de photo en " + T("francais", "anglais") + ", 3e personne, "
                "tendre ou amusante, 90 caracteres maximum\"}")
     texte, modele = appeler_avec_repli(cle, modeles, systeme, message)
     if not texte:
@@ -1836,9 +1946,9 @@ def ecrire_album(cle, modeles, mem):
     if len(extrait) > 200:
         extrait = extrait[:200].rsplit(" ", 1)[0] + "..."
     legende = " ".join(re.sub(r"[\[{][^\]}]*[\]}]", "", str(choix.get("legende", ""))).split())[:120]
-    photo = {"jour": jour, "date": f"{JOURS[monde['jour_semaine'] % 7]} {date_texte(monde['mois'], monde['jour'])}",
+    photo = {"jour": jour, "date": f"{nom_jour(monde['jour_semaine'])} {date_texte(monde['mois'], monde['jour'])}",
              "habitant": habitant, "qui": qui, "citation": extrait, "legende": legende, "nb": len(lignes),
-             "heure": f"{monde['heure']}h"}
+             "heure": T(f"{monde['heure']}h", f"{monde['heure']}:00")}
     if derniere:
         pages[-1] = photo
     else:
@@ -1867,6 +1977,14 @@ SECOURS_GENERIQUES = [
 ]
 
 
+SECOURS_ANGLAIS = [
+    "[surprise] Oh, really, {joueur}? | [idee] That gives me something to think about, {tic}. Tell me a little more!",
+    "[rire] Hee hee, you always manage to surprise me, {tic}. | [neutre] So, how's your day going?",
+    "[neutre] Hmm... I see what you mean, {joueur}. | [idee] What do you really think about it?",
+    "[joie] It's always nice to chat with you, {tic}. | [neutre] What have you been up to today?",
+]
+
+
 def economie(cfg):
     return str(cfg.get("economie", "1")).strip() != "0"
 
@@ -1891,6 +2009,21 @@ def genre_question(question):
     q = " " + normaliser(question) + " "
     def a(*mots):
         return any(re.search(r"\b" + m + r"\b", q) for m in mots)
+    if anglais():
+        if a("idiot", "stupid", "dumb", "ugly", "hate you", "shut up", "go away", "mean", "annoying", "loser", "jerk", "boring"):
+            return "mechant"
+        if a("sad", "not (feeling )?(well|good|great)", "tired", "sick", "ill", "depressed", "lonely", "crying", "exhausted"):
+            return "triste"
+        if a("pretty", "beautiful", "handsome", "cute", "lovely", "sweet", "kind", "adorable", "amazing", "awesome", "great",
+             "love you", "like you", "best friend", "well done", "congrats", "congratulations"):
+            return "compliment"
+        if a("thanks", "thank you", "thx"):
+            return "merci"
+        if a("hi", "hello", "hey", "good (morning|evening|afternoon)", "howdy", "yo") and len(q.split()) <= 4:
+            return "salut"
+        if "?" in q or re.match(r"\s*(who|what|when|where|why|how|which|do|does|did|are|is|can|could|would|will|have) ", q):
+            return "question"
+        return "autre"
     if a("idiot", "idiote", "nul", "nulle", "moche", "bete", "deteste", "tais toi", "tais-toi", "degage", "pas sympa",
          "mechant", "mechante", "stupide", "laid", "laide", "agacant", "agacante", "enerves?"):
         return "mechant"
@@ -1939,8 +2072,10 @@ def reponse_de_secours(mem, habitant, question="", joueur=""):
                         .replace("\x00", "{joueur}").replace("\x01", "{tic}"))
     genre = genre_question(question) if question else "autre"
     res = mem.get("reserve", {}).get(habitant, {})
+    if isinstance(res, dict) and res.get("langue", "fr") != langue():
+        res = {}
     par_genre = res.get("genres", {}) if isinstance(res, dict) else {}
-    stock = par_genre.get(genre) or par_genre.get("autre") or SECOURS_GENERIQUES
+    stock = par_genre.get(genre) or par_genre.get("autre") or T(SECOURS_GENERIQUES, SECOURS_ANGLAIS)
     servies = mem.setdefault("reserve_servies", {}).setdefault(habitant, [])
     libres = [t for t in stock if t not in servies] or stock
     texte = random.choice(libres)
@@ -1963,7 +2098,7 @@ def ouverture_recyclee(mem, habitant):
                 age = (maintenant - datetime.datetime.fromisoformat(r.get("date", ""))).days
             except ValueError:
                 age = -1
-            if 1 <= age <= 30 and len(r.get("texte", "")) > 20:
+            if 1 <= age <= 30 and r.get("langue", "fr") == langue() and len(r.get("texte", "")) > 20:
                 choix.append(r["texte"])
         precedente = r
     deja = mem.setdefault("ouvertures_reprises", [])
@@ -1983,7 +2118,8 @@ def preparer_reserve(cle, modeles, cfg, mem):
     ctx = lire_cles_valeurs(CONTEXTE)
     for habitant in habitants(cfg):
         r = reserve.get(habitant)
-        if isinstance(r, dict) and r.get("genres") and time.time() - r.get("depuis", 0) < 3 * 86400:
+        if isinstance(r, dict) and r.get("genres") and time.time() - r.get("depuis", 0) < 3 * 86400 \
+                and r.get("langue", "fr") == langue():
             continue
         systeme = (f"Tu es {habitant}, un habitant d'Animal Crossing. {fiche_de(habitant, ctx)}\n"
                    "Tu reponds uniquement par un objet JSON, sans markdown.")
@@ -2013,7 +2149,7 @@ def preparer_reserve(cle, modeles, cfg, mem):
         if len(par_genre) < 4 or "question" not in par_genre:
             log(f"Mode economie : reserve de {habitant} illisible, nouvel essai plus tard")
             return False
-        reserve[habitant] = {"genres": par_genre, "depuis": time.time()}
+        reserve[habitant] = {"genres": par_genre, "depuis": time.time(), "langue": langue()}
         sauver_memoire(mem)
         log(f"Mode economie : reserve prete pour {habitant} ({sum(map(len, par_genre.values()))} repliques, {modele})")
         return True
@@ -2038,8 +2174,8 @@ def option(nom, defaut="1"):
 # Amour. Option "amour" (discret) : au-dessus de 70 d'amitie, certains habitants ont le beguin pour
 # le joueur (timides, compliments, lettres tendres) sans le dire. Option "amour_pousse" : declaration,
 # couple officiel, jalousie des autres et rumeurs. Tout reste mignon (jeu tout public).
-MARIAGE_TAG = re.compile(r"\{\s*mariage\s*:\s*(oui|non)\s*\}", re.IGNORECASE)
-COUPLE_TAG = re.compile(r"\{\s*couple\s*:\s*(oui|non)\s*\}", re.IGNORECASE)
+MARIAGE_TAG = re.compile(r"\{\s*mariage\s*:\s*(oui|non|yes|no)\s*\}", re.IGNORECASE)
+COUPLE_TAG = re.compile(r"\{\s*couple\s*:\s*(oui|non|yes|no)\s*\}", re.IGNORECASE)
 TROIS_JOURS = 3 * 24 * 3600
 
 
@@ -2145,9 +2281,9 @@ def maj_amour(mem, ctx, habitant, joueur):
             st, change = None, True
         elif etat == "couple" and a < 30:
             st.update({"etat": "separes", "depuis": maintenant})
-            changer_humeur(mem, habitant, "triste", f"rupture avec {joueur}")
+            changer_humeur(mem, habitant, "triste", T(f"rupture avec {joueur}", f"breakup with {joueur}"))
             if option("rumeurs"):
-                nouvelle_rumeur(mem, f"{habitant} et {joueur} se sont separes...", habitant, "son coeur brise", "amour")
+                nouvelle_rumeur(mem, T(f"{habitant} et {joueur} se sont separes...", f"{habitant} and {joueur} broke up..."), habitant, T("son coeur brise", "a broken heart"), "amour")
             log(f"Amour : {habitant} et {joueur} se separent")
             change = True
         elif etat in ("repousse", "separes") and maintenant - st.get("depuis", 0) > TROIS_JOURS and a >= 70:
@@ -2155,10 +2291,10 @@ def maj_amour(mem, ctx, habitant, joueur):
             change = True
         elif etat in ("maries", "demande") and a < 30:
             st.update({"etat": "separes", "depuis": maintenant})
-            changer_humeur(mem, habitant, "triste", f"separation d'avec {joueur}")
+            changer_humeur(mem, habitant, "triste", T(f"separation d'avec {joueur}", f"separation from {joueur}"))
             if option("rumeurs"):
-                nouvelle_rumeur(mem, f"{habitant} et {joueur} se sont separes apres leur mariage...", habitant,
-                                "son coeur brise", "amour")
+                nouvelle_rumeur(mem, T(f"{habitant} et {joueur} se sont separes apres leur mariage...", f"{habitant} and {joueur} split up after their wedding..."), habitant,
+                                T("son coeur brise", "a broken heart"), "amour")
             log(f"Amour : {habitant} et {joueur} se separent")
             change = True
         elif (etat == "couple" and option("amour_pousse") and a >= 90 and echanges >= 25
@@ -2291,10 +2427,10 @@ def reponse_mariage(mem, cfg, habitant, joueur, oui):
     if oui:
         st.update({"etat": "maries", "depuis": time.time(), "mariage": time.time()})
         log(f"Amour : {habitant} et {joueur} se marient !")
-        changer_humeur(mem, habitant, "ravi", f"vient d'epouser {joueur}")
+        changer_humeur(mem, habitant, "ravi", T(f"vient d'epouser {joueur}", f"just married {joueur}"))
         if option("rumeurs"):
-            r = nouvelle_rumeur(mem, f"{habitant} et {joueur} se sont maries ! Tout le village en parle.", habitant,
-                                "son coeur", "amour")
+            r = nouvelle_rumeur(mem, T(f"{habitant} et {joueur} se sont maries ! Tout le village en parle.", f"{habitant} and {joueur} got married! The whole village is talking about it."), habitant,
+                                T("son coeur", "their heart"), "amour")
             if r:
                 for h in habitants(cfg):
                     if h != habitant:
@@ -2305,9 +2441,9 @@ def reponse_mariage(mem, cfg, habitant, joueur, oui):
                 continue
             autre = tous.get(h)
             if autre and autre.get("etat") in ("beguin", "declare"):
-                changer_humeur(mem, h, "triste", f"{joueur} a epouse {habitant}", faible=True)
+                changer_humeur(mem, h, "triste", T(f"{joueur} a epouse {habitant}", f"{joueur} married {habitant}"), faible=True)
             else:
-                changer_humeur(mem, h, "joyeux", f"le mariage de {habitant} et {joueur}", faible=True)
+                changer_humeur(mem, h, "joyeux", T(f"le mariage de {habitant} et {joueur}", f"the wedding of {habitant} and {joueur}"), faible=True)
         # Cadeau de mariage par la poste, avec une lettre.
         promettre_cadeau(mem, cfg, habitant, joueur, "meuble",
                          f"Pour fêter notre mariage, je t'envoie un cadeau souvenir de ce grand jour !",
@@ -2318,7 +2454,7 @@ def reponse_mariage(mem, cfg, habitant, joueur, oui):
         if st.get("etat") == "demande":
             st.update({"etat": "couple", "depuis": st.get("depuis_couple", time.time()),
                        "pas_avant": time.time() + 2 * 24 * 3600})
-            changer_humeur(mem, habitant, "triste", f"{joueur} n'est pas pret pour le mariage")
+            changer_humeur(mem, habitant, "triste", T(f"{joueur} n'est pas pret pour le mariage", f"{joueur} isn't ready for marriage"))
             log(f"Amour : {joueur} a refuse la demande en mariage de {habitant}")
     sauver_memoire(mem)
 
@@ -2333,18 +2469,18 @@ def reponse_couple(mem, habitant, joueur, oui):
         ancien = en_couple_avec(mem, joueur)
         if ancien and ancien != habitant:
             tous[ancien].update({"etat": "separes", "depuis": time.time()})
-            changer_humeur(mem, ancien, "triste", f"{joueur} l'a quitte pour {habitant}")
+            changer_humeur(mem, ancien, "triste", T(f"{joueur} l'a quitte pour {habitant}", f"{joueur} left for {habitant}"))
         tous[habitant] = {"etat": "couple", "depuis": time.time()}
-        changer_humeur(mem, habitant, "ravi", f"en couple avec {joueur}")
+        changer_humeur(mem, habitant, "ravi", T(f"en couple avec {joueur}", f"in love with {joueur}"))
         log(f"Amour : {habitant} et {joueur} sont en couple !")
         if option("rumeurs"):
-            nouvelle_rumeur(mem, f"{habitant} et {joueur} sont en couple !", habitant, "son coeur", "amour")
+            nouvelle_rumeur(mem, T(f"{habitant} et {joueur} sont en couple !", f"{habitant} and {joueur} are a couple!"), habitant, T("son coeur", "their heart"), "amour")
         for h, autre in tous.items():
             if h != habitant and autre.get("etat") in ("beguin", "declare"):
-                changer_humeur(mem, h, "triste", f"jaloux : {joueur} est en couple avec {habitant}")
+                changer_humeur(mem, h, "triste", T(f"jaloux : {joueur} est en couple avec {habitant}", f"jealous: {joueur} is with {habitant}"))
     elif st and st.get("etat") == "declare":
         st.update({"etat": "repousse", "depuis": time.time()})
-        changer_humeur(mem, habitant, "triste", f"{joueur} a refuse sa declaration")
+        changer_humeur(mem, habitant, "triste", T(f"{joueur} a refuse sa declaration", f"{joueur} turned down the confession"))
         log(f"Amour : {joueur} a refuse la declaration de {habitant}")
     sauver_memoire(mem)
 
@@ -2353,7 +2489,7 @@ def reponse_couple(mem, habitant, joueur, oui):
 # Rumeurs : nees d'une rencontre, d'une action du joueur ou de ce qu'il raconte, elles passent
 # d'un voisin a l'autre lors des rencontres et se deforment un peu a chaque fois.
 RUMEUR_TAG = re.compile(r"\{\s*rumeur\s*:\s*([^}]*)\}", re.IGNORECASE)
-CROIT_TAG = re.compile(r"\{\s*croit\s*:\s*(oui|non)\s*\}", re.IGNORECASE)
+CROIT_TAG = re.compile(r"\{\s*croit\s*:\s*(oui|non|yes|no)\s*\}", re.IGNORECASE)
 
 
 def nouvelle_rumeur(mem, texte, connue_par, source, origine):
@@ -2430,6 +2566,7 @@ def traiter_habitant(cle, modeles, cfg, mem, habitant, fond=True):
             "qui": "habitant",
             "joueur": ctx.get("joueur", ""),
             "texte": dite,
+            **({"langue": "en"} if anglais() else {}),
         })
         quete_dite(mem, habitant, ctx.get("joueur", ""))
         sauver_memoire(mem)
@@ -2474,12 +2611,12 @@ def traiter_habitant(cle, modeles, cfg, mem, habitant, fond=True):
         if m_mariage:
             reponse = MARIAGE_TAG.sub("", reponse).strip()
             reponse = re.sub(r"^\|\s*", "", reponse).strip()
-            reponse_mariage(mem, cfg, habitant, ctx.get("joueur", ""), m_mariage.group(1).lower() == "oui")
+            reponse_mariage(mem, cfg, habitant, ctx.get("joueur", ""), m_mariage.group(1).lower() in ("oui", "yes"))
         m_couple = COUPLE_TAG.search(reponse)
         if m_couple:
             reponse = COUPLE_TAG.sub("", reponse).strip()
             reponse = re.sub(r"^\|\s*", "", reponse).strip()
-            reponse_couple(mem, habitant, ctx.get("joueur", ""), m_couple.group(1).lower() == "oui")
+            reponse_couple(mem, habitant, ctx.get("joueur", ""), m_couple.group(1).lower() in ("oui", "yes"))
         a_avant = amitie_de(ctx, habitant)
         fache = a_avant is not None and a_avant < 0
         reponse, amitie = extraire_amitie(reponse, maxi=8 if fache and pardon_possible(mem, ctx.get("joueur", ""), habitant) else 3)
@@ -2492,16 +2629,16 @@ def traiter_habitant(cle, modeles, cfg, mem, habitant, fond=True):
             reponse = RUMEUR_TAG.sub("", reponse).strip()
             reponse = re.sub(r"^\|\s*", "", reponse).strip()
             if option("rumeurs"):
-                nouvelle_rumeur(mem, m_rum.group(1), habitant, ctx.get("joueur", "") or "le joueur", "joueur")
-        joueur_ = ctx.get("joueur", "") or "le joueur"
+                nouvelle_rumeur(mem, m_rum.group(1), habitant, ctx.get("joueur", "") or T("le joueur", "the player"), "joueur")
+        joueur_ = ctx.get("joueur", "") or T("le joueur", "the player")
         if humeur:
-            changer_humeur(mem, habitant, humeur, raison or f"a cause de ce que {joueur_} a dit")
+            changer_humeur(mem, habitant, humeur, raison or T(f"a cause de ce que {joueur_} a dit", f"because of what {joueur_} said"))
         elif amitie >= 2:
-            changer_humeur(mem, habitant, "ravi", f"{joueur_} a ete adorable")
+            changer_humeur(mem, habitant, "ravi", T(f"{joueur_} a ete adorable", f"{joueur_} was adorable"))
         elif amitie <= -3:
-            changer_humeur(mem, habitant, "en colère", f"{joueur_} a ete tres blessant")
+            changer_humeur(mem, habitant, "en colère", T(f"{joueur_} a ete tres blessant", f"{joueur_} was very hurtful"))
         elif amitie <= -2:
-            changer_humeur(mem, habitant, "vexé", f"{joueur_} a ete mechant")
+            changer_humeur(mem, habitant, "vexé", T(f"{joueur_} a ete mechant", f"{joueur_} was mean"))
         reponse, liens = extraire_liens(reponse)
         m_quete = QUETE_TAG.search(reponse)
         if m_quete:
@@ -2614,7 +2751,7 @@ def visites(mem, cfg):
         mem["visites_faites"][jr][hab] = mem["visites_faites"][jr].get(hab, 0) + 1
         mem["repliques"].append({"date": datetime.datetime.now().isoformat(timespec="minutes"), "habitant": hab,
                                  "qui": "habitant", "joueur": jr,
-                                 "texte": "(Je suis alle rendre visite a {joueur} : je l'ai attendu devant chez lui.)"})
+                                 "texte": T("(Je suis alle rendre visite a {joueur} : je l'ai attendu devant chez lui.)", "(I went to visit {joueur} and waited outside their house.)")})
         sauver_memoire(mem)
         log(f"Visite : {hab} est alle voir {jr} devant chez lui")
         return

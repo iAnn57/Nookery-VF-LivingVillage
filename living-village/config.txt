@@ -5,6 +5,8 @@ habitant = tous
 # Replique de secours si le cerveau (lancer-cerveau.bat) n'est pas lance.
 # {joueur} = ton nom, {tic} = son tic de langage, | = nouvelle bulle.
 texte = Oh, {joueur} ! J'ai la tête ailleurs aujourd'hui, {tic}... | On discutera une autre fois !
+# La meme en anglais (menu Mods > Langue des habitants = English).
+texte_en = Oh, {joueur}! My mind is elsewhere today, {tic}... | We'll chat another time!
 
 # Rencontres entre voisins (minutes entre deux, 0 = jamais)
 rencontre = 12

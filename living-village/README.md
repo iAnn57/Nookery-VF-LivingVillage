@@ -208,6 +208,7 @@ Dans la liste des habitants du Livre et dans l'onglet **Relations**, chacun a un
 |---|---|---|
 | Version française | activé | Textes du jeu en français (au prochain lancement) |
 | Habitants IA | activé | Active ou coupe tout Living Village, tout de suite |
+| Langue des habitants | Français | `Français` ou `English` : répliques, lettres, Livre et fenêtre de discussion |
 | Rumeurs entre habitants | activé | Les ragots naissent, circulent et se déforment |
 | Humeur du jour | activé | Désactivé : les habitants restent d'humeur neutre |
 | Mémoire de tes actions | activé | Désactivé : le jeu ne note plus rien |
@@ -216,6 +217,15 @@ Dans la liste des habitants du Livre et dans l'onglet **Relations**, chacun a un
 | Ton personnage est attiré par | l'autre genre | Rempli automatiquement (garçon → les filles, fille → les garçons) ; ou les filles, les garçons, les deux |
 | Ton anniversaire : jour / mois | celui de ta partie | Ta date d'anniversaire, écrite directement dans ta partie (charge-la d'abord, puis sauvegarde) |
 | Désactiver Résetti | activé | Quitter sans sauvegarder ne fait plus venir Résetti |
+
+### Jouer en anglais
+
+1. Mets **Langue des habitants** sur `English`, et désactive **Version française**. Le disque européen devient alors inutile.
+2. Relance le jeu (la version française ne change qu'au lancement).
+
+Choisis la langue avant de commencer un village : les souvenirs, résumés et rumeurs déjà écrits restent dans leur langue, les
+tics de langage gardent celle de la partie, et certains habitants changent de nom entre les deux versions, donc de mémoire.
+En anglais, le clavier à l'écran passe en QWERTY.
 
 Ces réglages sont enregistrés dans `config.json`, à côté du jeu. Le jeu les transmet au cerveau par `living-village\options.txt`.
 
@@ -229,6 +239,7 @@ Ce fichier contient une ligne par réglage, au format `nom = valeur`. Une ligne 
 |---|---|---|
 | `habitant` | `tous` | Habitants pilotés par l'IA : `tous`, ou des noms séparés par des virgules (ex. `Kiki, Pierrot`) |
 | `texte` | (phrase d'exemple) | Réplique de secours si l'IA n'a rien de prêt. `{joueur}` = ton nom, `{tic}` = son tic de langage, `\|` = nouvelle bulle |
+| `texte_en`, `au_revoir_en` | | Les mêmes phrases quand la langue est `English` |
 | `au_revoir` | `A plus tard, {joueur} !` | Phrase de l'habitant quand tu dis au revoir |
 | `initiative` | `4` | Pause minimum (minutes) entre deux interpellations pour tout le village ; chaque habitant attend en plus 5 à 20 min selon l'amitié (`0` = jamais) |
 | `rencontre` | `12` | Minutes entre deux rencontres de voisins (`0` = jamais) |
