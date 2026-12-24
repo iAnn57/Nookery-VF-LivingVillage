@@ -1,0 +1,4 @@
+* text=auto
+*.patch -text
+*.bin binary
+*.bat text eol=crlf

@@ -1,0 +1,19 @@
+# Mod Living Village (habitants IA). Activer/desactiver : menu Mods du jeu.
+# Habitants pilotes par l'IA : tous (chaque habitant de l'ile), ou des noms separes par des virgules
+# (ex. : habitant = Kiki, Pierrot).
+habitant = tous
+# Replique de secours si le cerveau (lancer-cerveau.bat) n'est pas lance.
+# {joueur} = ton nom, {tic} = son tic de langage, | = nouvelle bulle.
+texte = Oh, {joueur} ! J'ai la tête ailleurs aujourd'hui, {tic}... | On discutera une autre fois !
+
+# Rencontres entre voisins (minutes entre deux, 0 = jamais)
+rencontre = 12
+# minutes avant qu un cadeau promis arrive par la poste
+cadeau = 3
+# lettres spontanees des habitants : nombre par jour (0 = jamais) et ecart minimum en minutes
+lettres = 2
+lettre_minutes = 40
+# ESSAI : une visite certaine toutes les N minutes, sans limite (0 = mode normal)
+visite_test = 0
+# mode economie : quand Gemini sature, repliques de reserve au lieu de « dans la lune » (0 = desactive)
+economie = 1
