@@ -52,6 +52,11 @@ créer cette version ; un autre disque peut donner un résultat incorrect.
 Chaque mod s'active ou se coupe dans le menu du jeu, onglet **Mods**. Le mode d'emploi complet de Living Village est
 dans [living-village/README.md](living-village/README.md).
 
+### Langue de l'écran d'accueil et des menus
+
+Langue de l'écran d'accueil et des menus : bouton **Langue** de l'accueil, ou Paramètres > **Langue** (Automatique,
+Français, English). « Automatique » suit la version française. Le changement est immédiat, sans relance.
+
 ### Living Village en anglais, sans la version française
 
 L'ISO européenne et l'étape 3 sont inutiles. Dans l'onglet **Mods**, mettre **Langue des habitants** sur `English` et
@@ -91,6 +96,8 @@ Living Village works in English or French.
 3. Copy the `living-village` folder next to `Nookery.exe` and write your key in `living-village\cle-gemini.txt`.
 4. In the game menu, **Mods** tab, set **Villagers' language** to `English` and turn **French version** off, preferably
    before starting a town.
+5. The launch screen and menus follow that choice; to set them yourself, use the **Language** button on the launch
+   screen, or **Settings**.
 
 Messages you write, your player name and parts of your game state are sent to Google Gemini. Never share your key.
 The code comments, the settings file and the full manual are in French.
